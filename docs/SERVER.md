@@ -42,3 +42,9 @@ not cite a real message are discarded; an examiner confirms or rejects the rest.
 and misread them, more so in Indian languages and mixed-language chats. It is an aid to reading the
 evidence, not evidence. A 7B model needs about 8 GB of memory free for Docker; set `AI_MODEL` in
 `deploy/.env` to change it.
+
+## Forgotten password
+From the `deploy` folder:
+
+    docker compose exec phoenix python -m app.cli list-users
+    docker compose exec phoenix python -m app.cli reset-password NAME
