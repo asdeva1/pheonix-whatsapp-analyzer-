@@ -223,3 +223,20 @@ def test_withdrawing_consent_stops_a_claude_run_before_it_sends(database):  # no
     jobs[0]()
     assert cloud.prompts == []
     assert "withdrawn" in c.get(url + "/ai?run=1").text
+
+
+def test_a_running_analysis_can_be_stopped(database):  # noqa: F811
+    model, jobs = FakeModel(), []
+    create_user(database, "examiner", PASSWORD)
+    app = create_app(database, connector=MediaConnector(), llm=model, launch=jobs.append)
+    c = TestClient(app, base_url="https://testserver")
+    c.database = database
+    url = acquire(c, exclude="Family")
+    ask(c, url, mode="quick")
+    page = c.get(url + "/ai?run=1").text
+    assert "Quick mode" in page and ">Stop</button>" in page
+    c.post(url + "/ai/runs/1/stop", data={"csrf": csrf(c)})
+    jobs[0]()
+    assert model.prompts == []
+    with c.database.connect() as con:
+        assert con.execute("SELECT status FROM ai_runs").fetchone()["status"] == "stopped"

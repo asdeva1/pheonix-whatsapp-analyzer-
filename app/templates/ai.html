@@ -11,12 +11,14 @@
 <ul class="steps"><li>✓ Watch triggers checked in {{ counts.messages }} messages <b>{{ counts.flags }} flagged</b></li>
 <li>{% if current.parts %}✓ Messages to read <b>{{ current.selected }}</b>{% else %}● Picking out the messages to read{% endif %}</li>
 <li>● AI reading and writing findings <b>part {{ current.done }} of {{ current.parts }}</b></li></ul>
+{% if current.mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed. Full mode reads every message.</p>{% endif %}
 <p class="muted">You can leave this screen. It keeps running.</p>
+<form method="post" action="/cases/{{ case.id }}/ai/runs/{{ current.id }}/stop"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop</button></form>
 {% elif current %}
-<div class="bar"><h1>{{ current.question }}</h1><a class="button quiet" href="/cases/{{ case.id }}/ai">Ask another question</a></div>
+<div class="bar"><h1>{{ current.question }}</h1><a class="button quiet" href="/cases/{{ case.id }}/ai">Ask a follow-up question</a></div>
 <p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine == "claude" else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
 {% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
-{% elif current.status in ("failed", "interrupted") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
+{% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
 {% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
 {% if current.status == "done" and not findings %}<p class="warnbox">No findings. This does not show that nothing relevant exists.{% if current.mode == "quick" %} Try Full mode.{% endif %}</p>{% endif %}
 {% if findings %}<div class="review"><div class="list">

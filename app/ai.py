@@ -144,6 +144,11 @@ def valid_findings(reply, allowed: set[int]) -> tuple[list, int]:
     return kept, dropped
 
 
+def stopped(database, run_id: int) -> bool:
+    with database.connect() as con:
+        return con.execute("SELECT status FROM ai_runs WHERE id = ?", (run_id,)).fetchone()["status"] != "running"
+
+
 def check_cloud(database, run) -> None:
     """Consent can be withdrawn while a run is in progress, so it is checked before each request."""
     if run["engine"] == "claude":
@@ -162,6 +167,8 @@ def analyse(database, llm, run_id: int) -> None:
         rows = con.execute(f"SELECT * FROM messages WHERE {where} ORDER BY sent_at, import_id, seq",
                            params).fetchall()
     total = len(rows)
+    if stopped(database, run_id):
+        return
     check_cloud(database, run)
     if run["mode"] == "quick":
         rows = related(rows, search_terms(llm, run["question"]))
@@ -171,6 +178,8 @@ def analyse(database, llm, run_id: int) -> None:
                     (len(parts), total, len(rows), run_id))
     failed, error, digest, seen = 0, "", hashlib.sha256(), set()
     for number, (text, ids) in enumerate(parts, 1):
+        if stopped(database, run_id):
+            return
         extra, skipped = {}, 0
         if getattr(llm, "vision", False):
             with database.connect() as con:
@@ -195,7 +204,7 @@ def analyse(database, llm, run_id: int) -> None:
                         (number, dropped, failed, error, len(extra.get("attachments", [])), skipped, run_id))
     with database.connect() as con:
         status = "failed" if parts and failed == len(parts) else "done"
-        con.execute("UPDATE ai_runs SET status = ?, finished_at = ? WHERE id = ?",
+        con.execute("UPDATE ai_runs SET status = ?, finished_at = ? WHERE id = ? AND status = 'running'",
                     (status, audit.now(), run_id))
         audit.record(con, run["created_by"], "ai.finished",
                      f"run={run_id} status={status} parts={len(parts)} failed={failed} "
@@ -290,6 +299,16 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         if not running:   # the page reloads itself while a run is in progress
             audit.record(con, user["username"], "ai.viewed", f"{case['case_ref']} run={run}")
         return page(request, user, con, case, consent, run_id=run, finding_id=finding)
+
+    @routes.post("/cases/{case_id}/ai/runs/{run_id}/stop")
+    def stop(case_id: int, run_id: int, csrf: str = Form(), user=User, con=Db):
+        check_csrf(user, csrf)
+        case, _ = load_case(con, case_id, user)
+        if con.execute("UPDATE ai_runs SET status = 'stopped', finished_at = ? "
+                       "WHERE id = ? AND case_id = ? AND status = 'running' RETURNING id",
+                       (audit.now(), run_id, case_id)).fetchall():
+            audit.record(con, user["username"], "ai.stopped", f"{case['case_ref']} run={run_id}")
+        return RedirectResponse(f"/cases/{case_id}/ai?run={run_id}", 303)
 
     @routes.post("/cases/{case_id}/triggers")
     def set_trigger(case_id: int, csrf: str = Form(), name: str = Form(""), active: str = Form(""),
