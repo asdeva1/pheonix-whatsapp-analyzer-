@@ -7,6 +7,8 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
+from . import db
+
 GENESIS = "0" * 64
 
 
@@ -19,13 +21,13 @@ def _digest(prev: str, ts: str, actor: str, action: str, detail: str) -> str:
 
 
 def record(con, actor: str, action: str, detail: str = "") -> None:
-    if not con.in_transaction:
-        con.execute("BEGIN IMMEDIATE")  # stop two writers sharing a previous hash
-    row = con.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-    prev, ts = row["hash"] if row else GENESIS, now()
+    db.lock(con)  # stop two writers sharing a previous hash
+    row = con.execute("SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
+    seq, prev = (row["seq"] + 1, row["hash"]) if row else (1, GENESIS)
+    ts = now()
     con.execute(
-        "INSERT INTO audit (ts, actor, action, detail, prev_hash, hash) VALUES (?,?,?,?,?,?)",
-        (ts, actor, action, detail, prev, _digest(prev, ts, actor, action, detail)),
+        "INSERT INTO audit (seq, ts, actor, action, detail, prev_hash, hash) VALUES (?,?,?,?,?,?,?)",
+        (seq, ts, actor, action, detail, prev, _digest(prev, ts, actor, action, detail)),
     )
 
 

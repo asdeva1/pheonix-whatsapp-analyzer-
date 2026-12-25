@@ -6,4 +6,6 @@
 5. Linked-device connector, only after legal review; consent gate, scope filter,
    read-only, unlink at the end; tested with own test numbers
 
-Constraints: single organisation-controlled server, HTTPS, VPN or allow-list, no outbound traffic.
+Hosting: the Vercel deployment is for synthetic data only.
+For real evidence: single organisation-controlled server, HTTPS, VPN or allow-list, no outbound traffic.
+The self-hosted AI model (step 4) cannot run on Vercel.

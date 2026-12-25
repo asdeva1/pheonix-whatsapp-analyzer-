@@ -1,12 +1,15 @@
 """Synthetic data only."""
+import os
 import re
 import sqlite3
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import audit, db
+from app import audit
 from app.cli import create_user
+from app.db import Database
 from app.main import create_app
 
 PASSWORD = "synthetic-test-pass"
@@ -18,11 +21,26 @@ PDF = ("c.pdf", b"%PDF-1.4 synthetic", "application/pdf")
 
 
 @pytest.fixture
-def client(tmp_path):
-    create_user(tmp_path, "examiner", PASSWORD)
-    c = TestClient(create_app(tmp_path), base_url="https://testserver")
-    c.data = tmp_path
+def database(tmp_path):
+    """SQLite by default. Set TEST_DATABASE_URL to run on a throwaway Postgres database."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if url:
+        with psycopg.connect(url) as con:
+            con.execute("DROP TABLE IF EXISTS audit, consents, sessions, cases, users")
+    return Database(url, tmp_path)
+
+
+@pytest.fixture
+def client(database):
+    create_user(database, "examiner", PASSWORD)
+    c = TestClient(create_app(database), base_url="https://testserver")
+    c.database = database
     return c
+
+
+def count(client, table):
+    with client.database.connect() as con:
+        return con.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
 
 
 def login(client, password=PASSWORD):
@@ -63,7 +81,7 @@ def test_account_locks_after_five_failures(client):
 
 def test_idle_session_expires(client):
     login(client)
-    with db.connect(client.data) as con:
+    with client.database.connect() as con:
         con.execute("UPDATE sessions SET last_seen = 0")
     assert client.get("/", follow_redirects=False).status_code == 303
 
@@ -91,7 +109,7 @@ def test_incomplete_consent_is_refused(client, kwargs):
     login(client)
     url = make_case(client).headers["location"]
     assert consent(client, url, **kwargs).status_code == 400
-    assert not list((client.data / "consent").iterdir())
+    assert count(client, "consents") == 0
 
 
 @pytest.mark.parametrize("over", [{"case_ref": "../x"}, {"scope_to": "2026-01-01"}, {"matter": " "}])
@@ -121,10 +139,31 @@ def test_user_text_is_escaped(client):
 
 
 def test_audit_log_is_append_only_and_tamper_evident(client):
-    with db.connect(client.data) as con:
-        with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises((sqlite3.IntegrityError, psycopg.errors.RaiseException)):
+        with client.database.connect() as con:
             con.execute("DELETE FROM audit")
-    with db.connect(client.data) as con:
-        con.execute("DROP TRIGGER audit_no_update")
+    with client.database.connect() as con:
+        if client.database.url:
+            con.execute("DROP TRIGGER audit_guard ON audit")
+        else:
+            con.execute("DROP TRIGGER audit_no_update")
         con.execute("UPDATE audit SET actor = 'someone-else'")
         assert not audit.verify(con)
+
+
+def test_first_user_comes_from_environment_only_once(database, monkeypatch):
+    monkeypatch.setenv("ADMIN_USERNAME", "first")
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    create_app(database)
+    monkeypatch.setenv("ADMIN_USERNAME", "second")
+    create_app(database)
+    with database.connect() as con:
+        assert [r["username"] for r in con.execute("SELECT username FROM users")] == ["first"]
+
+
+def test_vercel_without_a_database_refuses_to_start(monkeypatch):
+    for name in ("DATABASE_URL", "POSTGRES_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    with pytest.raises(RuntimeError):
+        Database.from_env()

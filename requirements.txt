@@ -3,3 +3,4 @@ starlette==1.7.0
 uvicorn==0.55.0
 Jinja2==3.1.6
 python-multipart==0.0.36
+psycopg[binary]==3.3.11

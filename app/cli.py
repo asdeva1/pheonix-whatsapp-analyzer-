@@ -1,20 +1,25 @@
-"""python -m app.cli create-user NAME    (password is prompted, never passed as an argument)"""
+"""python -m app.cli create-user NAME    (password is prompted, never passed as an argument)
+
+Uses DATABASE_URL if set, otherwise the local database.
+"""
 import getpass
-import os
 import sys
-from pathlib import Path
 
-from . import audit, db, security
+from . import audit, security
+from .db import Database
 
 
-def create_user(data_dir: Path, username: str, password: str) -> None:
+def create_user(database: Database, username: str, password: str, actor: str = "cli") -> bool:
     if len(password) < security.MIN_PASSWORD:
         raise ValueError(f"password must be at least {security.MIN_PASSWORD} characters")
-    db.init(data_dir)
-    with db.connect(data_dir) as con:
-        con.execute("INSERT INTO users (username, pw_hash) VALUES (?,?)",
-                    (username, security.hash_password(password)))
-        audit.record(con, "cli", "user.created", username)
+    database.init()
+    with database.connect() as con:
+        added = con.execute(
+            "INSERT INTO users (username, pw_hash) VALUES (?,?) ON CONFLICT DO NOTHING RETURNING id",
+            (username, security.hash_password(password))).fetchone()
+        if added:
+            audit.record(con, actor, "user.created", username)
+    return bool(added)
 
 
 if __name__ == "__main__":
@@ -23,5 +28,5 @@ if __name__ == "__main__":
     first = getpass.getpass("Password: ")
     if first != getpass.getpass("Repeat password: "):
         sys.exit("Passwords do not match")
-    create_user(Path(os.environ.get("PHOENIX_DATA", "data")), sys.argv[2], first)
-    print("User created")
+    made = create_user(Database.from_env(), sys.argv[2], first)
+    print("User created" if made else "That user already exists")

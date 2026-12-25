@@ -3,7 +3,6 @@ import hashlib
 import hmac
 import os
 import re
-import sqlite3
 import time
 from datetime import date
 from pathlib import Path
@@ -15,10 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import audit, db, security
+from .cli import create_user
+from .db import Database
 
 HERE = Path(__file__).parent
 COOKIE = "__Host-phoenix"
-MAX_UPLOAD = 10 * 1024 * 1024
+MAX_UPLOAD = 4 * 1024 * 1024  # Vercel caps request bodies at 4.5 MB
 LEGAL_BASES = ("Written consent", "Court order with holder present")
 CONFIRMATIONS = {
     "present": "The account holder is present",
@@ -38,9 +39,21 @@ class NotSignedIn(Exception):
     pass
 
 
-def create_app(data_dir: Path | None = None) -> FastAPI:
-    data = Path(data_dir or os.environ.get("PHOENIX_DATA", "data"))
-    db.init(data)
+def create_first_user(database: Database) -> None:
+    """Creates the first account from environment variables, only while there are no users."""
+    name, password = os.environ.get("ADMIN_USERNAME"), os.environ.get("ADMIN_PASSWORD")
+    if not (name and password):
+        return
+    with database.connect() as con:
+        if con.execute("SELECT id FROM users LIMIT 1").fetchone():
+            return
+    create_user(database, name, password, actor="setup")
+
+
+def create_app(database: Database | None = None) -> FastAPI:
+    database = database or Database.from_env()
+    database.init()
+    create_first_user(database)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
@@ -49,11 +62,11 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return pages.TemplateResponse(request, name, {"user": user, **ctx}, status_code=status)
 
     def conn():
-        with db.connect(data) as con:
+        with database.connect() as con:
             yield con
 
     def current_user(request: Request):
-        with db.connect(data) as con:
+        with database.connect() as con:
             session = security.load_session(con, request.cookies.get(COOKIE))
         if not session:
             raise NotSignedIn
@@ -87,7 +100,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     @app.post("/login")
     def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
-        con.execute("BEGIN IMMEDIATE")  # count concurrent guesses one at a time
+        db.lock(con)  # count concurrent guesses one at a time
         user = con.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         locked = bool(user) and user["locked_until"] > time.time()
         good = security.check_password(password, user["pw_hash"] if user else security.DUMMY_HASH)
@@ -147,22 +160,21 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         if not error:
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
                        "created_by": user["username"], "created_at": audit.now()}
-            try:
-                cur = con.execute(
-                    f"INSERT INTO cases ({','.join(values)}) VALUES ({','.join('?' * len(values))})",
-                    list(values.values()))
-            except sqlite3.IntegrityError:
+            row = con.execute(
+                f"INSERT INTO cases ({','.join(values)}) VALUES ({','.join('?' * len(values))}) "
+                "ON CONFLICT DO NOTHING RETURNING id", list(values.values())).fetchone()
+            if not row:
                 error = "That case ID already exists."
             else:
                 audit.record(con, user["username"], "case.created", values["case_ref"])
-                return RedirectResponse(f"/cases/{cur.lastrowid}", 303)
+                return RedirectResponse(f"/cases/{row['id']}", 303)
         return render(request, "new_case.html", user, 400, values=values, error=error)
 
     def load_case(con, case_id: int):
         case = con.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
         if not case:
             raise HTTPException(404, "No such case")
-        consent = con.execute("SELECT * FROM consents WHERE case_id = ?", (case_id,)).fetchone()
+        consent = con.execute("SELECT legal_basis, witness, file_sha256, recorded_by, recorded_at FROM consents WHERE case_id = ?", (case_id,)).fetchone()
         return case, consent
 
     def case_page(request, user, case, consent, status=200, error=None):
@@ -193,18 +205,17 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         elif not witness.strip() or len(witness) > 200:
             error = "Name the witness."
         elif not content.startswith(b"%PDF-") or len(content) > MAX_UPLOAD:
-            error = "Attach the signed form as a PDF of 10 MB or less."
+            error = "Attach the signed form as a PDF of 4 MB or less."
         if error:
             return case_page(request, user, case, None, 400, error)
         digest = hashlib.sha256(content).hexdigest()
-        try:
-            con.execute("INSERT INTO consents VALUES (?,?,?,?,?,?,?)",
-                        (case_id, legal_basis, witness.strip(), f"case-{case_id}.pdf", digest,
-                         user["username"], audit.now()))
-        except sqlite3.IntegrityError:
+        added = con.execute(
+            "INSERT INTO consents (case_id, legal_basis, witness, file_data, file_sha256, recorded_by, "
+            "recorded_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING case_id",
+            (case_id, legal_basis, witness.strip(), content, digest, user["username"],
+             audit.now())).fetchone()
+        if not added:
             raise HTTPException(409, "Consent is already recorded and cannot be replaced")
-        # Written after the insert, so only the request that won the insert writes it.
-        (data / "consent" / f"case-{case_id}.pdf").write_bytes(content)
         audit.record(con, user["username"], "consent.recorded", f"{case['case_ref']} sha256={digest}")
         return RedirectResponse(f"/cases/{case_id}", 303)
 

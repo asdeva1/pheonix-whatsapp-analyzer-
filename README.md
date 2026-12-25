@@ -6,19 +6,28 @@ it has been validated. Never commit evidence or the `data/` folder.
 ## Status
 Step 1 is built: sign-in, cases, consent record, hash-chained audit log. See `docs/PLAN.md`.
 
-## Run
+## Deploy on Vercel
+1. In Vercel, import this repository. No build settings are needed.
+2. Add a Postgres database (Storage, then Neon) and connect it to the project, so that
+   `DATABASE_URL` is set.
+3. Add environment variables `ADMIN_USERNAME` and `ADMIN_PASSWORD` (12+ characters, mark it
+   sensitive). They create the first account while there are no users.
+4. Redeploy, sign in, then delete `ADMIN_PASSWORD` from Vercel.
+
+Vercel is a public cloud host. Use it for synthetic data only, not real evidence.
+
+## Run locally
     python3 -m venv .venv && . .venv/bin/activate
     pip install -r requirements-dev.txt
     pytest -q
     python -m app.cli create-user yourname
-    uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000
+    uvicorn index:app --port 8000 --ssl-keyfile key.pem --ssl-certfile cert.pem
 
-The session cookie is HTTPS-only, so put a TLS reverse proxy (with VPN or allow-list)
-in front. The proxy must pass the original Host header. The server needs no outbound access.
+The session cookie is HTTPS-only, so use TLS (your own certificate or a reverse proxy).
 
 ## Known limits
 - All signed-in users see all cases; there are no roles yet.
-- The database and consent files are not encrypted by the application. Use disk encryption.
+- The application does not itself encrypt records or consent forms.
 - The audit chain shows edits, but a database administrator could rebuild it.
   Keep a copy of the latest hash elsewhere.
-- Losing `data/` loses the cases. Back it up.
+- Back up the database. Consent forms are limited to 4 MB.
