@@ -6,6 +6,7 @@ Needs Linux with Docker and Docker Compose.
 git clone https://github.com/asdeva1/pheonix-whatsapp-analyzer-.git
 cd pheonix-whatsapp-analyzer-/deploy
 cp .env.example .env          # fill in CONNECTOR_TOKEN, PHOENIX_HOST, BIND_ADDRESS
+docker compose run --rm model-pull     # downloads the AI model once, several GB
 docker compose up -d --build
 docker compose exec phoenix python -m app.cli create-user YOURNAME
 ```
@@ -32,3 +33,12 @@ warn until you install that authority's root certificate on the examiners' compu
 - History is partial. WhatsApp decides how much it sends. Message deletions are not recovered.
 - The connector needs outbound internet to WhatsApp. Phoenix itself has none.
 - Back up the `phoenix-data` volume and encrypt the server's disk: the database is not encrypted.
+
+## AI analysis
+
+The model runs on the server (Ollama) and has no internet access. It reads every message in the
+chosen chats in parts, so long chats take a long time without a graphics card. Statements that do
+not cite a real message are discarded; an examiner confirms or rejects the rest. It can miss things
+and misread them, more so in Indian languages and mixed-language chats. It is an aid to reading the
+evidence, not evidence. A 7B model needs about 8 GB of memory free for Docker; set `AI_MODEL` in
+`deploy/.env` to change it.

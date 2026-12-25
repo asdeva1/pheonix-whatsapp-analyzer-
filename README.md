@@ -6,7 +6,8 @@ it has been validated. Never commit evidence or the `data/` folder.
 ## Status
 Built: sign-in, cases, consent record, hash-chained audit log, "Export chat" import,
 conversation viewer and search, and linked-device (QR) acquisition for your own server
-(not yet tried with a real phone). See `docs/PLAN.md`.
+and AI analysis with a local model
+(not yet tried with a real model). See `docs/PLAN.md`.
 
 ## Importing a chat
 Record consent first, then open the case and choose Chats. Upload the `.txt` or `.zip` from

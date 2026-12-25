@@ -33,6 +33,16 @@ CREATE TABLE IF NOT EXISTS messages (
   case_id INTEGER NOT NULL REFERENCES cases(id), seq INTEGER NOT NULL, sent_at TEXT NOT NULL,
   sender TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL, sha256 TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_by_case ON messages (case_id, sent_at);
+CREATE TABLE IF NOT EXISTS ai_runs (
+  id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), chat INTEGER NOT NULL,
+  question TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL, status TEXT NOT NULL,
+  parts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, messages INTEGER NOT NULL DEFAULT 0,
+  dropped INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS ai_findings (
+  id {id}, run_id INTEGER NOT NULL REFERENCES ai_runs(id), finding TEXT NOT NULL,
+  message_ids TEXT NOT NULL, verdict TEXT NOT NULL DEFAULT '', reviewed_by TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);

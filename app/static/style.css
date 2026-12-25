@@ -11,3 +11,5 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;
 .body{white-space:pre-wrap}.search{display:flex;gap:8px;flex-wrap:wrap}summary{cursor:pointer;font-weight:600;padding:10px 0}
 
 .qr { background: #fff; display: block; margin: 1rem 0; }
+
+textarea { width: 100%; box-sizing: border-box; font: inherit; }

@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}<h1>{{ case.case_ref }}: chats</h1>
-<p><a href="/cases/{{ case.id }}">Back to case</a> · Consented range: {{ case.scope_from }} to {{ case.scope_to }} · Scope: {{ case.scope_chats }}</p>
+<p><a href="/cases/{{ case.id }}">Back to case</a> · Consented range: {{ case.scope_from }} to {{ case.scope_to }} · Scope: {{ case.scope_chats }} · <a href="/cases/{{ case.id }}/ai">AI analysis</a></p>
 {% if not consent %}<p class="error">Record consent before importing chats.</p>{% else %}
 <details {% if not imports %}open{% endif %}><summary>Import an exported chat</summary>
 <form method="post" action="/cases/{{ case.id }}/imports" enctype="multipart/form-data" class="card">

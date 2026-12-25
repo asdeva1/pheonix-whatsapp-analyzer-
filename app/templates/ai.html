@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block head %}{% if current and current.status == "running" %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block body %}<h1>{{ case.case_ref }}: AI analysis</h1>
+<p><a href="/cases/{{ case.id }}">Back to case</a> · <a href="/cases/{{ case.id }}/messages">Chats</a></p>
+{% if not available %}<p>AI analysis is not available on this server. It needs a local model on your own server, so that no chat text leaves it.</p>
+{% elif not consent %}<p class="error">Record consent first.</p>
+{% else %}<form method="post" action="/cases/{{ case.id }}/ai" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
+<label>Your question <textarea name="question" rows="3" maxlength="1000"></textarea></label>
+<button name="preset" value="">Ask</button>
+<p>Or run a preset:</p>
+{% for key, preset in presets.items() %}<button name="preset" value="{{ key }}">{{ preset[0] }}</button>{% endfor %}
+<p>Model: {{ model }}, running on this server. It can miss things and get things wrong. Check each finding against its messages.</p></form>{% endif %}
+{% if current %}<h2>{{ current.question }}</h2>
+<p>Run {{ current.id }} by {{ current.created_by }} at {{ current.created_at }} (UTC) · {{ current.model }} · {{ current.messages }} messages · {{ current.status }}{% if current.status == "running" %}: part {{ current.done }} of {{ current.parts }} read. This can take several minutes.{% endif %}</p>
+{% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
+{% elif current.status in ("failed", "interrupted") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
+{% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
+{% if current.status == "done" and not findings %}<p>No findings. This does not show that nothing relevant exists.</p>{% endif %}
+{% for f in findings %}<section class="card" id="f{{ f.row.id }}"><p><strong>{{ f.row.finding }}</strong></p>
+<table><tr><th>ID</th><th>Time</th><th>Sender</th><th>Message</th></tr>
+{% for m in f.cited %}<tr><td><code>MSG-{{ "%06d" % m.id }}</code></td><td>{{ m.sent_at }}</td><td>{{ m.sender or "(system)" }}</td><td class="body">{{ m.body }}{% if m.id in f.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}</td></tr>{% endfor %}</table>
+{% if f.row.verdict %}<p>{{ verdicts[f.row.verdict] }} {{ f.row.reviewed_by }} at {{ f.row.reviewed_at }} (UTC)</p>{% else %}<p>Not yet checked.</p>{% endif %}
+<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ f.row.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<button name="verdict" value="confirmed">Confirm</button> <button name="verdict" value="rejected">Reject</button></form></section>{% endfor %}{% endif %}
+{% if runs %}<h2>Earlier runs</h2><ul>{% for r in runs %}<li><a href="?run={{ r.id }}">Run {{ r.id }}: {{ r.question }}</a> ({{ r.status }})</li>{% endfor %}</ul>{% endif %}{% endblock %}

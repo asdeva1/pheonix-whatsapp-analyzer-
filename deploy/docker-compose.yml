@@ -7,6 +7,8 @@ services:
       CONNECTOR_URL: http://connector:3001
       CONNECTOR_TOKEN: ${CONNECTOR_TOKEN:?set CONNECTOR_TOKEN in deploy/.env}
       PHOENIX_TIMEZONE: ${PHOENIX_TIMEZONE:-Asia/Kolkata}
+      OLLAMA_URL: http://ollama:11434
+      AI_MODEL: ${AI_MODEL:-qwen2.5:7b}
     volumes: [phoenix-data:/data]
     networks: [private]          # no way out to the internet
   connector:
@@ -15,6 +17,20 @@ services:
     environment:
       CONNECTOR_TOKEN: ${CONNECTOR_TOKEN:?set CONNECTOR_TOKEN in deploy/.env}
     networks: [private, outbound]  # reaches WhatsApp; no published port
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    environment: {OLLAMA_NO_CLOUD: "1"}
+    volumes: [models:/root/.ollama]
+    networks: [private]          # reads chat text, so it has no way out
+  model-pull:                    # one-off download: docker compose run --rm model-pull
+    image: ollama/ollama
+    profiles: [setup]
+    entrypoint: ["sh", "-c", "ollama serve >/dev/null 2>&1 & sleep 5; ollama pull \"$$AI_MODEL\""]
+    environment:
+      AI_MODEL: ${AI_MODEL:-qwen2.5:7b}
+    volumes: [models:/root/.ollama]
+    networks: [outbound]
   web:
     image: caddy:2
     restart: unless-stopped
@@ -30,3 +46,4 @@ networks:
 volumes:
   phoenix-data:
   caddy-data:
+  models:
