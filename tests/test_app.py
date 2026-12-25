@@ -1,7 +1,9 @@
 """Synthetic data only."""
+import importlib
 import os
 import re
 import sqlite3
+import sys
 
 import psycopg
 import pytest
@@ -167,3 +169,19 @@ def test_vercel_without_a_database_refuses_to_start(monkeypatch):
     monkeypatch.setenv("VERCEL", "1")
     with pytest.raises(RuntimeError):
         Database.from_env()
+
+
+@pytest.mark.parametrize("env,expected", [
+    ({}, "DATABASE_URL"),
+    ({"VERCEL": "", "ADMIN_USERNAME": "a", "ADMIN_PASSWORD": "short"}, "ADMIN_PASSWORD")])
+def test_missing_setup_is_explained_instead_of_crashing(monkeypatch, tmp_path, env, expected):
+    for name in ("DATABASE_URL", "POSTGRES_URL", "ADMIN_USERNAME", "ADMIN_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("PHOENIX_DATA", str(tmp_path))
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    sys.modules.pop("index", None)
+    response = TestClient(importlib.import_module("index").app).get("/login")
+    assert response.status_code == 503 and expected in response.text
+    sys.modules.pop("index", None)

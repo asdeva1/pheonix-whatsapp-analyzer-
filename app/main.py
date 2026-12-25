@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import audit, chats, db, security
 from .cli import create_user
-from .db import Database
+from .db import Database, SetupError
 
 HERE = Path(__file__).parent
 COOKIE = "__Host-phoenix"
@@ -47,7 +47,21 @@ def create_first_user(database: Database) -> None:
     with database.connect() as con:
         if con.execute("SELECT id FROM users LIMIT 1").fetchone():
             return
+    if len(password) < security.MIN_PASSWORD:
+        raise SetupError(f"ADMIN_PASSWORD must be at least {security.MIN_PASSWORD} characters. "
+                         "Change it, then redeploy.")
     create_user(database, name, password, actor="setup")
+
+
+def setup_app(message: str) -> FastAPI:
+    """Serves only the reason the app cannot start."""
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.api_route("/{path:path}", methods=["GET", "POST"])
+    def explain(path: str):
+        return PlainTextResponse(f"Phoenix is not set up yet. {message}", 503, headers=HEADERS)
+
+    return app
 
 
 def create_app(database: Database | None = None) -> FastAPI:

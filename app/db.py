@@ -53,6 +53,10 @@ CREATE OR REPLACE TRIGGER audit_guard BEFORE UPDATE OR DELETE ON audit
 """
 
 
+class SetupError(RuntimeError):
+    """The deployment is missing configuration. The message is safe to show."""
+
+
 class Postgres:
     """Gives a psycopg connection the small interface the app uses from sqlite3."""
 
@@ -76,7 +80,8 @@ class Database:
     def from_env(cls):
         url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
         if not url and os.environ.get("VERCEL"):
-            raise RuntimeError("Set DATABASE_URL: Vercel does not keep local files")
+            raise SetupError("No database is connected. Add a Postgres database so that DATABASE_URL "
+                             "is set, then redeploy.")
         return cls(url, os.environ.get("PHOENIX_DATA"))
 
     @contextmanager
