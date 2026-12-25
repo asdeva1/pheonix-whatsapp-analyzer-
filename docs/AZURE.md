@@ -4,6 +4,9 @@ Everything is done in the Azure website. About US$40 a month for a `Standard_B2s
 Central India with disk and fixed IP, plus Claude usage. Check current prices in Azure.
 
 ## 1. Create the server
+**Quick way:** open [this ready-made form](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fasdeva1%2Fpheonix-whatsapp-analyzer-%2Fmain%2Fdeploy%2Fazure%2Ftemplate.json), choose a
+resource group and Central India, type your public IP and a password, then **Review + create**. Or by hand:
+
 **Virtual machines → Create → Azure virtual machine**.
 
 | Field | Choose |
