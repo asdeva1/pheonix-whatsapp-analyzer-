@@ -6,7 +6,7 @@
       "type": "string",
       "defaultValue": "phoenix"
     },
-    "vmSize": {
+    "serverSize": {
       "type": "string",
       "defaultValue": "Standard_B2s"
     },
@@ -139,7 +139,7 @@
       "location": "[resourceGroup().location]",
       "properties": {
         "hardwareProfile": {
-          "vmSize": "[parameters('vmSize')]"
+          "vmSize": "[parameters('serverSize')]"
         },
         "osProfile": {
           "computerName": "[parameters('name')]",
