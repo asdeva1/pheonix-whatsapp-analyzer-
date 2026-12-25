@@ -53,3 +53,4 @@ Runs without Docker. See [docs/DESKTOP.md](docs/DESKTOP.md).
 Runs only on your own server, not on Vercel. See [docs/SERVER.md](docs/SERVER.md).
 
 To run on AWS with nothing on your computer, see [docs/AWS.md](docs/AWS.md).
+For Azure, see [docs/AZURE.md](docs/AZURE.md).
