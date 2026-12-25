@@ -68,7 +68,10 @@ class Running:
 def start(data: Path, port: int = PORT) -> Running:
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"  # never send local traffic to a proxy
     sock = socket.socket()
-    sock.bind(("127.0.0.1", port))
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError:  # taken by another program, or by a Phoenix that has only just closed
+        sock.bind(("127.0.0.1", 0))
     token = secrets.token_hex(32)
     node, connector_url = start_connector(token)
     try:
@@ -118,13 +121,15 @@ def already_running(url: str) -> bool:
 def main() -> None:
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
     url = f"http://127.0.0.1:{PORT}"
-    if already_running(url):
+    if "--check" not in sys.argv and already_running(url):
         webbrowser.open(url)
         return
     try:
         running = start(data_dir())
     except (OSError, RuntimeError) as error:
-        input(f"Phoenix could not start: {error}\nPress Enter to close.")
+        print(f"Phoenix could not start: {error}")
+        if "--check" not in sys.argv:
+            input("Press Enter to close.")
         sys.exit(1)
     print(f"Phoenix is running at {running.url}\nKeep this window open. Close it to stop Phoenix.")
     try:

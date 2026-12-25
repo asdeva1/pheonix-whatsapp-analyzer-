@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -117,3 +118,17 @@ def test_launcher_starts_and_stops_everything(tmp_path, monkeypatch):
     assert running.node.returncode == 0  # ended itself, so it had the chance to unlink devices
     with pytest.raises(urllib.error.URLError):
         urllib.request.urlopen(f"{running.url}/login", timeout=2)
+
+
+@pytest.mark.skipif(not node_ready, reason="needs Node and `npm install` in connector/")
+def test_launcher_uses_another_port_when_the_usual_one_is_busy(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with socket.socket() as other_program:
+        other_program.bind(("127.0.0.1", 0))
+        other_program.listen()
+        busy = other_program.getsockname()[1]
+        running = launcher.start(tmp_path, port=busy)
+        try:
+            assert not running.url.endswith(f":{busy}")
+        finally:
+            running.stop()
