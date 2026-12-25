@@ -2,7 +2,8 @@
 <p>{{ case.organisation }} · {{ case.holder_name }} · {{ case.holder_number }}<br>
 Scope: {{ case.scope_chats }}, {{ case.scope_from }} to {{ case.scope_to }}</p>
 <h2>Authorisation and consent</h2>
-{% if consent %}<p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>
+{% if consent %}<p><a href="/cases/{{ case.id }}/messages">Chats: import, view and search</a></p>
+<p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>
 Form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
 {% else %}<form method="post" action="/cases/{{ case.id }}/consent" enctype="multipart/form-data" class="card">
 <input type="hidden" name="csrf" value="{{ user.csrf }}">

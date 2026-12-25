@@ -26,7 +26,7 @@ def database(tmp_path):
     url = os.environ.get("TEST_DATABASE_URL")
     if url:
         with psycopg.connect(url) as con:
-            con.execute("DROP TABLE IF EXISTS audit, consents, sessions, cases, users")
+            con.execute("DROP TABLE IF EXISTS audit, messages, imports, consents, sessions, cases, users")
     return Database(url, tmp_path)
 
 

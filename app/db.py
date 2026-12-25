@@ -23,6 +23,16 @@ CREATE TABLE IF NOT EXISTS consents (
   case_id INTEGER PRIMARY KEY REFERENCES cases(id), legal_basis TEXT NOT NULL,
   witness TEXT NOT NULL, file_data {blob} NOT NULL, file_sha256 TEXT NOT NULL,
   recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS imports (
+  id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), chat_name TEXT NOT NULL,
+  file_name TEXT NOT NULL, file_sha256 TEXT NOT NULL, date_order TEXT NOT NULL,
+  found INTEGER NOT NULL, kept INTEGER NOT NULL, imported_by TEXT NOT NULL,
+  imported_at TEXT NOT NULL, UNIQUE (case_id, file_sha256));
+CREATE TABLE IF NOT EXISTS messages (
+  id {id}, import_id INTEGER NOT NULL REFERENCES imports(id),
+  case_id INTEGER NOT NULL REFERENCES cases(id), seq INTEGER NOT NULL, sent_at TEXT NOT NULL,
+  sender TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL, sha256 TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS messages_by_case ON messages (case_id, sent_at);
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -51,6 +61,10 @@ class Postgres:
 
     def execute(self, sql, params=()):
         return self.raw.execute(sql.replace("?", "%s"), params)
+
+    def executemany(self, sql, rows):
+        with self.raw.cursor() as cursor:
+            cursor.executemany(sql.replace("?", "%s"), rows)
 
 
 class Database:

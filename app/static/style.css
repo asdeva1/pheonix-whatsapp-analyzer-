@@ -8,3 +8,4 @@ input,select{font:inherit;padding:9px;border:1px solid #9aa8b5;border-radius:8px
 button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:0;border-radius:8px;background:#0b6e5f;color:#fff;cursor:pointer}
 table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:9px;border-bottom:1px solid #d9e0e6;overflow-wrap:anywhere}
 .error{color:#8a1c1c;font-weight:600}.ok{color:#07594c;font-weight:600}code{overflow-wrap:anywhere}a{color:#0b6e5f}
+.body{white-space:pre-wrap}.search{display:flex;gap:8px;flex-wrap:wrap}summary{cursor:pointer;font-weight:600;padding:10px 0}

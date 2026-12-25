@@ -1,4 +1,4 @@
-"""Phoenix step 1: login, cases, consent record, audit log."""
+"""Phoenix: login, cases, consent record, audit log. Chat import is in chats.py."""
 import hashlib
 import hmac
 import os
@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import audit, db, security
+from . import audit, chats, db, security
 from .cli import create_user
 from .db import Database
 
@@ -224,4 +224,6 @@ def create_app(database: Database | None = None) -> FastAPI:
         rows = con.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT 200").fetchall()
         return render(request, "audit.html", user, rows=rows, intact=audit.verify(con))
 
+    app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
+                                    load_case=load_case, render=render, max_upload=MAX_UPLOAD))
     return app

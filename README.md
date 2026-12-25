@@ -4,7 +4,14 @@ Forensic case tool for consented WhatsApp examinations. **Synthetic test data on
 it has been validated. Never commit evidence or the `data/` folder.
 
 ## Status
-Step 1 is built: sign-in, cases, consent record, hash-chained audit log. See `docs/PLAN.md`.
+Built: sign-in, cases, consent record, hash-chained audit log, "Export chat" import,
+conversation viewer and search. See `docs/PLAN.md`.
+
+## Importing a chat
+Record consent first, then open the case and choose Chats. Upload the `.txt` or `.zip` from
+WhatsApp's Export chat (4 MB at most; export without media). Only messages inside the
+consented date range are stored. The original file is **not** kept, only its SHA-256, so keep
+the original with your case evidence. Times are shown as written by the phone.
 
 ## Deploy on Vercel
 1. In Vercel, import this repository. No build settings are needed.
