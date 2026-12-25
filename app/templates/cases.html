@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<h1>Cases</h1><p><a href="/cases/new">New case</a></p>
+<table><tr><th>Case ID</th><th>Matter</th><th>Account holder</th><th>Consent</th></tr>
+{% for c in cases %}<tr><td><a href="/cases/{{ c.id }}">{{ c.case_ref }}</a></td><td>{{ c.matter }}</td><td>{{ c.holder_name }}</td><td>{{ c.legal_basis or "Not recorded" }}</td></tr>
+{% else %}<tr><td colspan="4">No cases yet.</td></tr>{% endfor %}</table>{% endblock %}

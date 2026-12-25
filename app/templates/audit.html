@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<h1>Audit log</h1>
+<p class="{{ 'ok' if intact else 'error' }}">{{ "Hash chain verified" if intact else "HASH CHAIN BROKEN: investigate before relying on this log" }}</p>
+<table><tr><th>#</th><th>Time (UTC)</th><th>User</th><th>Action</th><th>Detail</th></tr>
+{% for r in rows %}<tr><td>{{ r.seq }}</td><td>{{ r.ts }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}</table>{% endblock %}

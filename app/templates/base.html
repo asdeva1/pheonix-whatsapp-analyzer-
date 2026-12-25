@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Phoenix{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+{% if user %}<nav><strong>Phoenix</strong><a href="/">Cases</a><a href="/audit">Audit log</a>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Sign out {{ user.username }}</button></form></nav>{% endif %}
+<main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+</body></html>

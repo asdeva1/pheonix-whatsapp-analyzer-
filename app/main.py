@@ -1,0 +1,216 @@
+"""Phoenix step 1: login, cases, consent record, audit log."""
+import hashlib
+import hmac
+import os
+import re
+import sqlite3
+import time
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import audit, db, security
+
+HERE = Path(__file__).parent
+COOKIE = "__Host-phoenix"
+MAX_UPLOAD = 10 * 1024 * 1024
+LEGAL_BASES = ("Written consent", "Court order with holder present")
+CONFIRMATIONS = {
+    "present": "The account holder is present",
+    "explained": "Purpose, scope and retention were explained in their language",
+    "informed": "The holder knows how to remove a linked device",
+    "signed": "The attached consent form is signed",
+}
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+
+
+class NotSignedIn(Exception):
+    pass
+
+
+def create_app(data_dir: Path | None = None) -> FastAPI:
+    data = Path(data_dir or os.environ.get("PHOENIX_DATA", "data"))
+    db.init(data)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    pages = Jinja2Templates(directory=HERE / "templates")
+
+    def render(request, name, user=None, status=200, **ctx):
+        return pages.TemplateResponse(request, name, {"user": user, **ctx}, status_code=status)
+
+    def conn():
+        with db.connect(data) as con:
+            yield con
+
+    def current_user(request: Request):
+        with db.connect(data) as con:
+            session = security.load_session(con, request.cookies.get(COOKIE))
+        if not session:
+            raise NotSignedIn
+        return session
+
+    def check_csrf(user, sent: str):
+        if not hmac.compare_digest(user["csrf"].encode(), sent.encode()):
+            raise HTTPException(403, "Form expired. Reload the page.")
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        response = None
+        if request.method == "POST":
+            origin = request.headers.get("origin")
+            length = request.headers.get("content-length", "")
+            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+                response = PlainTextResponse("Cross-site request refused", 403)
+            elif not length.isdigit() or int(length) > MAX_UPLOAD + 64 * 1024:
+                response = PlainTextResponse("Request too large or length missing", 413)
+        response = response or await call_next(request)
+        response.headers.update(HEADERS)
+        return response
+
+    @app.exception_handler(NotSignedIn)
+    async def to_login(request, exc):
+        return RedirectResponse("/login", 303)
+
+    @app.get("/login")
+    def login_form(request: Request):
+        return render(request, "login.html")
+
+    @app.post("/login")
+    def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
+        con.execute("BEGIN IMMEDIATE")  # count concurrent guesses one at a time
+        user = con.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        locked = bool(user) and user["locked_until"] > time.time()
+        good = security.check_password(password, user["pw_hash"] if user else security.DUMMY_HASH)
+        if not user or locked or not good:
+            if user and not locked:
+                failed = user["failed"] + 1
+                until = time.time() + security.LOCK_SECONDS if failed >= security.MAX_FAILURES else 0
+                con.execute("UPDATE users SET failed = ?, locked_until = ? WHERE id = ?",
+                            (0 if until else failed, until, user["id"]))
+            audit.record(con, username[:64], "login.failed")
+            return render(request, "login.html", status=401,
+                          error="Sign-in failed. After 5 wrong tries the account locks for 15 minutes.")
+        con.execute("UPDATE users SET failed = 0, locked_until = 0 WHERE id = ?", (user["id"],))
+        token = security.create_session(con, user["id"])
+        audit.record(con, username, "login.ok")
+        response = RedirectResponse("/", 303)
+        response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="strict", path="/")
+        return response
+
+    @app.post("/logout")
+    def logout(csrf: str = Form(), user=Depends(current_user), con=Depends(conn, scope="function")):
+        check_csrf(user, csrf)
+        con.execute("DELETE FROM sessions WHERE token_hash = ?", (user["token_hash"],))
+        audit.record(con, user["username"], "logout")
+        response = RedirectResponse("/login", 303)
+        response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+        return response
+
+    @app.get("/")
+    def cases(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+        rows = con.execute(
+            "SELECT c.*, k.legal_basis FROM cases c LEFT JOIN consents k ON k.case_id = c.id "
+            "ORDER BY c.id DESC").fetchall()
+        return render(request, "cases.html", user, cases=rows)
+
+    @app.get("/cases/new")
+    def new_case(request: Request, user=Depends(current_user)):
+        return render(request, "new_case.html", user, values={})
+
+    @app.post("/cases")
+    def create_case(request: Request, csrf: str = Form(), case_ref: str = Form(), matter: str = Form(),
+                    organisation: str = Form(), holder_name: str = Form(), holder_number: str = Form(),
+                    scope_chats: str = Form(), scope_from: date = Form(), scope_to: date = Form(),
+                    user=Depends(current_user), con=Depends(conn, scope="function")):
+        check_csrf(user, csrf)
+        values = {"case_ref": case_ref, "matter": matter, "organisation": organisation,
+                  "holder_name": holder_name, "holder_number": holder_number,
+                  "scope_chats": scope_chats}
+        values = {k: v.strip() for k, v in values.items()}
+        error = None
+        if not all(values.values()) or any(len(v) > 500 for v in values.values()):
+            error = "Fill in every field (500 characters at most)."
+        elif not re.fullmatch(r"[A-Za-z0-9-]{3,40}", values["case_ref"]):
+            error = "Case ID: 3 to 40 letters, digits or hyphens."
+        elif scope_from > scope_to:
+            error = "The date range ends before it starts."
+        if not error:
+            values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
+                       "created_by": user["username"], "created_at": audit.now()}
+            try:
+                cur = con.execute(
+                    f"INSERT INTO cases ({','.join(values)}) VALUES ({','.join('?' * len(values))})",
+                    list(values.values()))
+            except sqlite3.IntegrityError:
+                error = "That case ID already exists."
+            else:
+                audit.record(con, user["username"], "case.created", values["case_ref"])
+                return RedirectResponse(f"/cases/{cur.lastrowid}", 303)
+        return render(request, "new_case.html", user, 400, values=values, error=error)
+
+    def load_case(con, case_id: int):
+        case = con.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        if not case:
+            raise HTTPException(404, "No such case")
+        consent = con.execute("SELECT * FROM consents WHERE case_id = ?", (case_id,)).fetchone()
+        return case, consent
+
+    def case_page(request, user, case, consent, status=200, error=None):
+        return render(request, "case.html", user, status, case=case, consent=consent, error=error,
+                      bases=LEGAL_BASES, confirmations=CONFIRMATIONS)
+
+    @app.get("/cases/{case_id}")
+    def show_case(request: Request, case_id: int, user=Depends(current_user), con=Depends(conn, scope="function")):
+        case, consent = load_case(con, case_id)
+        audit.record(con, user["username"], "case.viewed", case["case_ref"])
+        return case_page(request, user, case, consent)
+
+    @app.post("/cases/{case_id}/consent")
+    def record_consent(request: Request, case_id: int, form_file: UploadFile,
+                       csrf: str = Form(), legal_basis: str = Form(), witness: str = Form(),
+                       confirm: list[str] = Form(default=[]),
+                       user=Depends(current_user), con=Depends(conn, scope="function")):
+        check_csrf(user, csrf)
+        case, consent = load_case(con, case_id)
+        if consent:
+            raise HTTPException(409, "Consent is already recorded and cannot be replaced")
+        content = form_file.file.read(MAX_UPLOAD + 1)
+        error = None
+        if legal_basis not in LEGAL_BASES:
+            error = "Choose a legal basis."
+        elif set(confirm) != set(CONFIRMATIONS):
+            error = "Every confirmation is required."
+        elif not witness.strip() or len(witness) > 200:
+            error = "Name the witness."
+        elif not content.startswith(b"%PDF-") or len(content) > MAX_UPLOAD:
+            error = "Attach the signed form as a PDF of 10 MB or less."
+        if error:
+            return case_page(request, user, case, None, 400, error)
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            con.execute("INSERT INTO consents VALUES (?,?,?,?,?,?,?)",
+                        (case_id, legal_basis, witness.strip(), f"case-{case_id}.pdf", digest,
+                         user["username"], audit.now()))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Consent is already recorded and cannot be replaced")
+        # Written after the insert, so only the request that won the insert writes it.
+        (data / "consent" / f"case-{case_id}.pdf").write_bytes(content)
+        audit.record(con, user["username"], "consent.recorded", f"{case['case_ref']} sha256={digest}")
+        return RedirectResponse(f"/cases/{case_id}", 303)
+
+    @app.get("/audit")
+    def audit_page(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+        rows = con.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT 200").fetchall()
+        return render(request, "audit.html", user, rows=rows, intact=audit.verify(con))
+
+    return app

@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}<h1>{{ case.case_ref }}: {{ case.matter }}</h1>
+<p>{{ case.organisation }} · {{ case.holder_name }} · {{ case.holder_number }}<br>
+Scope: {{ case.scope_chats }}, {{ case.scope_from }} to {{ case.scope_to }}</p>
+<h2>Authorisation and consent</h2>
+{% if consent %}<p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>
+Form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
+{% else %}<form method="post" action="/cases/{{ case.id }}/consent" enctype="multipart/form-data" class="card">
+<input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Legal basis <select name="legal_basis">{% for b in bases %}<option>{{ b }}</option>{% endfor %}</select></label>
+<label>Independent witness <input name="witness" required maxlength="200"></label>
+{% for key, text in confirmations.items() %}<label class="check"><input type="checkbox" name="confirm" value="{{ key }}" required> {{ text }}</label>{% endfor %}
+<label>Signed consent form (PDF) <input type="file" name="form_file" accept="application/pdf" required></label>
+<button>Record consent</button></form>{% endif %}{% endblock %}

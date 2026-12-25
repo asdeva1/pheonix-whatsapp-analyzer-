@@ -1,0 +1,9 @@
+# Build order
+1. Sign-in, cases, consent record, audit log (built)
+2. "Export chat" import, hashing, conversation viewer, search
+3. Analytics and PDF report
+4. AI analysis with a self-hosted model: retrieval, cited message IDs, examiner verification
+5. Linked-device connector, only after legal review; consent gate, scope filter,
+   read-only, unlink at the end; tested with own test numbers
+
+Constraints: single organisation-controlled server, HTTPS, VPN or allow-list, no outbound traffic.

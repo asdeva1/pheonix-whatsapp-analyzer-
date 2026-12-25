@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<h1>New case</h1>
+<form method="post" action="/cases" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% for name, label in [("case_ref","Case ID"),("matter","Matter"),("organisation","Requesting organisation"),("holder_name","Account holder name"),("holder_number","WhatsApp number"),("scope_chats","Chats in scope")] %}
+<label>{{ label }} <input name="{{ name }}" required maxlength="500" value="{{ values.get(name, '') }}"></label>{% endfor %}
+<label>Scope from <input type="date" name="scope_from" required></label>
+<label>Scope to <input type="date" name="scope_to" required></label>
+<button>Create case</button></form>{% endblock %}

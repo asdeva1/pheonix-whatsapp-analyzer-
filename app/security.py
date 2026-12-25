@@ -1,0 +1,52 @@
+"""Password hashing and server-side sessions."""
+import hashlib
+import hmac
+import secrets
+import time
+
+IDLE_SECONDS = 30 * 60
+MAX_FAILURES = 5
+LOCK_SECONDS = 15 * 60
+MIN_PASSWORD = 12
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    key = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"{salt.hex()}${key.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    salt, key = stored.split("$")
+    got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1)
+    return hmac.compare_digest(got.hex(), key)
+
+
+DUMMY_HASH = hash_password("unused-password-for-timing")
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(con, user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    con.execute("INSERT INTO sessions VALUES (?,?,?,?)",
+                (token_hash(token), user_id, secrets.token_urlsafe(32), time.time()))
+    return token
+
+
+def load_session(con, token: str | None):
+    if not token:
+        return None
+    row = con.execute(
+        "SELECT s.*, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
+        "WHERE token_hash = ?", (token_hash(token),)).fetchone()
+    if not row:
+        return None
+    if time.time() - row["last_seen"] > IDLE_SECONDS:
+        con.execute("DELETE FROM sessions WHERE token_hash = ?", (row["token_hash"],))
+        return None
+    con.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?",
+                (time.time(), row["token_hash"]))
+    return row
