@@ -2,15 +2,17 @@
 messages from that part are kept, and an examiner confirms or rejects each one."""
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
 from datetime import datetime, timezone
+from functools import partial
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, cost, triggers
+from . import audit, cost, db, triggers, usage
 from .chats import media_for, message_hash
 from .llm import LLMError
 
@@ -246,17 +248,61 @@ def in_background(job) -> None:
     threading.Thread(target=job, daemon=True).start()
 
 
+def promote(con) -> int:
+    """Marks the oldest waiting run as running, if nothing is running. Returns its id, or 0.
+
+    One run at a time keeps the server and the API account from being flooded.
+    """
+    db.lock(con)
+    if con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone():
+        return 0
+    row = con.execute("SELECT id FROM ai_runs WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
+    if not row:
+        return 0
+    con.execute("UPDATE ai_runs SET status = 'running', started_at = ? WHERE id = ?", (audit.now(), row["id"]))
+    return row["id"]
+
+
+def work(database, engines, run_id: int) -> None:
+    """Runs this analysis, then whatever is waiting. One broken run must not stop the queue."""
+    while run_id:
+        with database.connect() as con:
+            engine = con.execute("SELECT engine FROM ai_runs WHERE id = ?", (run_id,)).fetchone()["engine"]
+        try:
+            if engine in engines:
+                run_safely(database, engines[engine], run_id)
+            else:
+                with database.connect() as con:
+                    con.execute("UPDATE ai_runs SET status = 'failed', error = ? WHERE id = ?",
+                                ("This AI is no longer set up on the server.", run_id))
+        except Exception:
+            logging.getLogger(__name__).exception("Analysis run %s failed", run_id)
+        with database.connect() as con:
+            run_id = promote(con)
+
+
+def ahead_of(con, run) -> int:
+    """How many analyses must finish before a waiting one starts."""
+    return con.execute("SELECT COUNT(*) AS n FROM ai_runs WHERE status IN ('running', 'queued') AND id < ?",
+                       (run["id"],)).fetchone()["n"]
+
+
 def progress_of(con, run) -> dict:
     """What the status bar shows for one run. The time left is an estimate from the parts read so far."""
     parts, done = run["parts"], run["done"]
     minutes = None
     if run["status"] == "running" and done and parts > done:
-        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"])).total_seconds()
+        started = run["started_at"] or run["created_at"]
+        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(started)).total_seconds()
         minutes = max(1, math.ceil(elapsed / done * (parts - done) / 60))
     return {"state": run["status"], "run": run["id"], "done": done, "parts": parts, "minutes": minutes,
             "percent": done * 100 // parts if parts else 0, "selected": run["selected"],
+            "ahead": ahead_of(con, run) if run["status"] == "queued" else 0,
             "findings": con.execute("SELECT COUNT(*) AS n FROM ai_findings WHERE run_id = ?",
-                                    (run["id"],)).fetchone()["n"]}
+                                    (run["id"],)).fetchone()["n"],
+            "latest": [{"text": f["finding"], "messages": len(json.loads(f["message_ids"]))}
+                       for f in con.execute("SELECT finding, message_ids FROM ai_findings WHERE run_id = ? "
+                                            "ORDER BY id DESC LIMIT 4", (run["id"],)).fetchall()]}
 
 
 def cloud_allowed(con, case_id: int):
@@ -274,6 +320,9 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
     if engines:   # one server process: anything still marked running was cut off by a restart
         with database.connect() as con:
             con.execute("UPDATE ai_runs SET status = 'interrupted' WHERE status = 'running'")
+            waiting = promote(con)
+        if waiting:
+            launch(partial(work, database, engines, waiting))
 
     def evidence(con, case_id, findings, chosen, rules):
         """The chosen finding shown in its chat: the cited messages and two on each side."""
@@ -320,25 +369,41 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             "SELECT COUNT(*) AS n FROM media WHERE case_id = ? AND sha256 <> ''",
             (case["id"],)).fetchone()["n"]}
         cloud = cloud_allowed(con, case["id"])
-        usable = [name for name in engines if name == "local" or cloud]
-        running = next((r for r in runs if r["status"] == "running"), None)
+        usable = [name for name in engines if (name == "local" or cloud)
+                  and (name != "claude_deep" or user["role"] == "admin")]
+        active = [r for r in runs if r["status"] in ("running", "queued")]
+        running = next((r for r in active if r["status"] == "running"), active[-1] if active else None)
+        limit = usage.monthly_limit()
+        left = max(0, limit - usage.analyses(con, user["username"])) if limit and "claude" in engines else None
         return render(request, "ai.html", user, status, case=case, consent=consent, error=error,
                       available=bool(engines), engines=engines, usable=usable, cloud=cloud, chats=chats,
                       presets=PRESETS, verdicts=VERDICTS, runs=runs, current=current, rules=rules,
                       counts=counts, findings=findings,
-                      analysis=progress_of(con, running) if running else None, running_run=running, chosen=chosen, thread=thread, media=media)
+                      analysis=progress_of(con, running) if running else None, running_run=running, chosen=chosen, thread=thread,
+                      media=media, left=left, limit=limit,
+                      ahead=ahead_of(con, current) if current and current["status"] == "queued" else 0,
+                      latest=progress_of(con, current)["latest"] if current else [])
 
     @routes.get("/cases/{case_id}/ai/progress")
-    def progress(case_id: int, user=User, con=Db):
+    def progress(case_id: int, run: int = 0, user=User, con=Db):
         load_case(con, case_id, user)
-        run = con.execute("SELECT * FROM ai_runs WHERE case_id = ? ORDER BY id DESC LIMIT 1",
-                          (case_id,)).fetchone()
+        run = con.execute("SELECT * FROM ai_runs WHERE case_id = ? AND (? = 0 OR id = ?) ORDER BY "
+                          "CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, "
+                          "CASE status WHEN 'queued' THEN id ELSE -id END LIMIT 1", (case_id, run, run)).fetchone()
         return progress_of(con, run) if run else {"state": "none"}
+
+    @routes.get("/cases/{case_id}/review")
+    def latest_review(case_id: int, user=User, con=Db):
+        load_case(con, case_id, user)
+        row = con.execute("SELECT id FROM ai_runs WHERE case_id = ? AND status NOT IN ('running', 'queued') "
+                          "AND id IN (SELECT run_id FROM ai_findings) ORDER BY id DESC LIMIT 1",
+                          (case_id,)).fetchone()
+        return RedirectResponse(f"/cases/{case_id}/ai" + (f"?run={row['id']}" if row else ""), 303)
 
     @routes.get("/cases/{case_id}/ai")
     def show(request: Request, case_id: int, run: int = 0, finding: int = 0, user=User, con=Db):
         case, consent = load_case(con, case_id, user)
-        running = con.execute("SELECT id FROM ai_runs WHERE id = ? AND status = 'running'",
+        running = con.execute("SELECT id FROM ai_runs WHERE id = ? AND status IN ('running', 'queued')",
                               (run,)).fetchone()
         if not running:   # the page reloads itself while a run is in progress
             audit.record(con, user["username"], "ai.viewed", f"{case['case_ref']} run={run}")
@@ -349,7 +414,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         check_csrf(user, csrf)
         case, _ = load_case(con, case_id, user)
         if con.execute("UPDATE ai_runs SET status = 'stopped', finished_at = ? "
-                       "WHERE id = ? AND case_id = ? AND status = 'running' RETURNING id",
+                       "WHERE id = ? AND case_id = ? AND status IN ('running', 'queued') RETURNING id",
                        (audit.now(), run_id, case_id)).fetchall():
             audit.record(con, user["username"], "ai.stopped", f"{case['case_ref']} run={run_id}")
         return RedirectResponse(f"/cases/{case_id}/ai?run={run_id}", 303)
@@ -383,6 +448,9 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         if not consent or engine not in engines or (paid and not cloud):
             raise HTTPException(409, "AI analysis needs recorded consent and an available engine. "
                                      "Claude also needs consent to send content off this server.")
+        if engine == "claude_deep" and user["role"] != "admin":   # costs far more than the monthly fee covers
+            raise HTTPException(403, "Only an admin can have the whole analysis read by the dearer model. "
+                                     "You can choose it for the report.")
         model = engines[engine]
 
         def refuse(message):
@@ -396,8 +464,15 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         if not con.execute("SELECT 1 AS x FROM messages WHERE case_id = ? AND (? = 0 OR import_id = ?) "
                            "LIMIT 1", (case_id, chat, chat)).fetchone():
             return refuse("There are no messages to analyse.")
-        if con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone():
-            return refuse("Another analysis is running. Wait for it to finish.")
+        allowed = usage.monthly_limit()
+
+        def used_up():
+            return paid and allowed and usage.analyses(con, user["username"]) >= allowed
+
+        spent = (f"You have used all {allowed} analyses for this month. "
+                 "The count starts again on the 1st (UTC).")
+        if used_up():   # before anything is sent: finding the search words already costs money
+            return refuse(spent)
         try:
             words = [str(w)[:60] for w in json.loads(terms)][:80] if terms else []
         except (ValueError, TypeError):
@@ -423,18 +498,25 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             audit.record(con, user["username"], "ai.estimated", f"{case['case_ref']} {engine} {mode}")
             return render(request, "confirm.html", user, case=case, question=text, chat=chat, engine=engine,
                           mode=mode, limit=limit, terms=json.dumps(words, ensure_ascii=False), model=model.name,
-                          total=total, matched=matched, selected=len(rows), files=files, cost=cost.shown(usd))
+                          total=total, matched=matched, selected=len(rows), files=files, cost=cost.shown(usd),
+                          left=max(0, allowed - usage.analyses(con, user["username"])) if allowed else None, allowed=allowed,
+                          busy=bool(con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone()))
+        db.lock(con)   # two quick clicks must not both take the last analysis
+        if used_up():
+            return refuse(spent)
         run_id = con.execute(
             "INSERT INTO ai_runs (case_id, chat, question, model, prompt_version, status, created_by, "
-            "created_at, engine, mode, terms, max_messages) VALUES (?,?,?,?,?,'running',?,?,?,?,?,?) "
+            "created_at, engine, mode, terms, max_messages) VALUES (?,?,?,?,?,'queued',?,?,?,?,?,?) "
             "RETURNING id",
             (case_id, chat, text, model.name, PROMPT_VERSION, user["username"], audit.now(), engine, mode,
              json.dumps(words, ensure_ascii=False) if words else "", limit)
         ).fetchall()[0]["id"]
         audit.record(con, user["username"], "ai.asked",
                      f"{case['case_ref']} run={run_id} engine={engine} mode={mode} {text}")
-        con.commit()   # the worker uses its own connection
-        launch(lambda: run_safely(database, model, run_id))
+        first = promote(con)   # 0 while another analysis is running; its worker takes this one later
+        con.commit()           # the worker uses its own connection
+        if first:
+            launch(partial(work, database, engines, first))
         return RedirectResponse(f"/cases/{case_id}/ai?run={run_id}", 303)
 
     @routes.post("/cases/{case_id}/ai/findings/{finding_id}")
@@ -444,10 +526,12 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         case, _ = load_case(con, case_id, user)
         row = con.execute("SELECT f.run_id FROM ai_findings f JOIN ai_runs r ON r.id = f.run_id "
                           "WHERE f.id = ? AND r.case_id = ?", (finding_id, case_id)).fetchone()
-        if not row or verdict not in VERDICTS:
+        if not row or verdict not in (*VERDICTS, "undo"):
             raise HTTPException(404, "No such finding")
+        undo = verdict == "undo"
         con.execute("UPDATE ai_findings SET verdict = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
-                    (verdict, user["username"], audit.now(), finding_id))
+                    ("" if undo else verdict, "" if undo else user["username"], "" if undo else audit.now(),
+                     finding_id))
         audit.record(con, user["username"], "ai.reviewed",
                      f"{case['case_ref']} finding={finding_id} {verdict}")
         return RedirectResponse(f"/cases/{case_id}/ai?run={row['run_id']}&finding={finding_id}", 303)

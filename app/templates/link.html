@@ -1,6 +1,9 @@
 {% extends "base.html" %}{% set step = "link" %}
 {% block head %}{% if not progress and not left and session and session.state in ("starting", "waiting_qr", "syncing") %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
-{% block body %}{% if progress %}{% include "_copy.html" %}{% elif left %}
+{% block body %}{% from "_icons.html" import icon %}
+{% set at = (3 if progress and progress.state == "finished" else 2) if progress or left or (session and session.state not in ("starting", "waiting_qr", "failed", "closed")) else 1 %}
+<ol class="tabs">{% for name in ["Scan code", "Copying", "Done"] %}<li {% if loop.index == at %}class="on" aria-current="step"{% endif %}>{{ loop.index }} · {{ name }}</li>{% endfor %}</ol>
+{% if progress %}{% include "_copy.html" %}{% elif left %}
 <h1>Some files are still to be copied</h1>
 <section class="card"><p><b>{{ left.done }}</b> of <b>{{ left.total }}</b> files processed, <b>{{ left.copied }}</b> copied. The messages are saved.</p>
 <form method="post" action="/cases/{{ case.id }}/link/resume"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button data-busy="Reading the file list…">Finish copying files</button></form>
@@ -24,7 +27,8 @@
 {% else %}
 <section class="card center">
 {% if session.state in ("starting", "waiting_qr") %}
-{% if session.state == "waiting_qr" %}<img class="qr" src="/cases/{{ case.id }}/link/qr.svg" alt="QR code to link a device" width="280" height="280">{% else %}<p>Preparing the code…</p>{% endif %}
+<div class="scan">{% if session.state == "waiting_qr" %}<img class="qr" src="/cases/{{ case.id }}/link/qr.svg" alt="QR code to link a device" width="260" height="260">{% else %}<p>Preparing the code…</p>{% endif %}
+<ul><li>{{ icon("link") }}Open WhatsApp on the phone</li><li>{{ icon("lines") }}Linked devices → Link a device</li><li>{{ icon("case") }}Scan this code, with consent recorded</li></ul></div>
 <p class="muted">A new code appears every 20 seconds.</p>
 {% elif session.state == "syncing" %}
 <h2>Phone linked</h2><progress></progress><p>Receiving history: {{ session.count }} message{{ "" if session.count == 1 else "s" }} in the consented range so far. Keep the phone online. If this stays at zero for some minutes, nothing in the range was sent.</p>

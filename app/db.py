@@ -85,7 +85,8 @@ NEW_COLUMNS = {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
         "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",
         "media_skipped": "INTEGER NOT NULL DEFAULT 0", "terms": "TEXT NOT NULL DEFAULT ''",
-        "max_messages": "INTEGER NOT NULL DEFAULT 0", "matched": "INTEGER NOT NULL DEFAULT 0"}}
+        "max_messages": "INTEGER NOT NULL DEFAULT 0", "matched": "INTEGER NOT NULL DEFAULT 0",
+        "started_at": "TEXT NOT NULL DEFAULT ''"}}
 # Someone must be able to manage users: the oldest account, if nobody is admin yet.
 FIRST_ADMIN = ("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) "
                "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')")

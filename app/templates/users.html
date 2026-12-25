@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}<h1>Users</h1>
-<table><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Temporary password</th></tr>
-{% for r in rows %}<tr><td>{{ r.username }}</td><td>{{ r.full_name }}</td><td>{{ r.role }}</td>
+<table><tr><th>Username</th><th>Name</th><th>Role</th><th>Used this month</th><th>Status</th><th>Temporary password</th></tr>
+{% for r in rows %}<tr><td>{{ r.username }}</td><td>{{ r.full_name }}</td><td>{{ r.role }}</td><td>{{ r.analyses }} {{ "analysis" if r.analyses == 1 else "analyses" }}<br>{{ r.sonnet }} Sonnet report{{ "" if r.sonnet == 1 else "s" }}</td>
 <td>{% if r.username == user.username %}Active (you){% else %}<form method="post" action="/users/{{ r.username|urlencode }}/active"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="active" value="{{ 'no' if r.active else 'yes' }}">{{ "Active" if r.active else "Disabled" }} <button>{{ "Disable" if r.active else "Enable" }}</button></form>{% endif %}</td>
 <td>{% if r.username != user.username %}<form method="post" action="/users/{{ r.username|urlencode }}/password" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="password" name="password" required minlength="{{ minimum }}" autocomplete="new-password" aria-label="New temporary password for {{ r.username }}"><button>Set</button></form>{% endif %}</td></tr>{% endfor %}</table>
 <h2>Add a user</h2>

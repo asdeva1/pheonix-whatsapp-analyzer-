@@ -14,6 +14,13 @@ The first account is the admin. Admins add examiners under **Users** and assign 
 examiners see only cases they created or were assigned. A temporary password must be changed at
 first sign-in. On a case, **Case report** gives a print-ready page: save it as PDF from the browser.
 
+## Monthly limit, queue and Sonnet report
+
+- Each person can start 90 Claude analyses per calendar month (UTC). Set `PHOENIX_MONTHLY_LIMIT` to change it; 0 means no limit. A run that fails or is cancelled before anything is read is not counted.
+- One analysis runs at a time. Others wait in line and start by themselves, also after a restart.
+- Reports are written by the low-cost model. A Sonnet report is a button showing `PHOENIX_SONNET_PRICE` rupees (default 20). Phoenix records it under Users and in the audit log; it does not collect money.
+- Only an admin can have the dearer model read a whole analysis.
+
 ## Importing a chat
 Record consent first, then open the case and choose Chats. Upload the `.txt` or `.zip` from
 WhatsApp's Export chat (4 MB at most; export without media). Only messages inside the

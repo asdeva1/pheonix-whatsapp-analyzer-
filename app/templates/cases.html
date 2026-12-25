@@ -1,6 +1,11 @@
-{% extends "base.html" %}{% set step = "cases" %}{% block body %}
-<div class="bar"><h1>Cases</h1><a class="button" href="/cases/new">+ New case</a></div>
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "cases" %}{% block body %}
+<div class="bar"><h1>Cases</h1><div class="actions"><form method="get" action="/" class="search" role="search"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search by case reference" placeholder="Case reference"><button class="quiet">Search</button></form>
+<a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div></div>
 <div class="stats"><div><span>Open cases</span><b>{{ stats.open }}</b></div><div><span>Waiting to link</span><b>{{ stats.waiting }}</b></div><div><span>Findings to review</span><b>{{ stats.review }}</b></div><div class="warn"><span>Watch alerts</span><b>{{ stats.alerts }}</b></div></div>
-<table><tr><th>Case ID</th><th>Matter</th><th>Account holder</th><th>Stage</th><th></th></tr>
-{% for c in cases %}<tr><td><a href="/cases/{{ c.id }}">{{ c.case_ref }}</a></td><td>{{ c.matter }}</td><td>{{ c.holder_name }}</td><td><span class="pill">{{ c.stage[0] }}</span></td><td><a href="/cases/{{ c.id }}{{ c.stage[1] }}">{{ c.stage[2] }} →</a></td></tr>
-{% else %}<tr><td colspan="5">No cases yet.</td></tr>{% endfor %}</table>{% endblock %}
+<div class="cards">{% for c in cases %}<article class="casecard">
+<a class="title" href="/cases/{{ c.id }}">{{ icon("cases", 28) }}<b>{{ c.case_ref }}</b></a>
+<p class="muted">{{ c.matter }}<br>{{ c.holder_name }}</p>
+<span class="pill {{ c.stage[4] }}">{{ c.stage[0] }}</span>
+<progress max="100" value="{{ c.stage[3] }}" aria-label="Case progress">{{ c.stage[3] }}%</progress>
+<a href="/cases/{{ c.id }}{{ c.stage[1] }}">{{ c.stage[2] }} →</a></article>
+{% else %}<p>{{ "No case matches that reference." if q else "No cases yet." }}</p>{% endfor %}</div>{% endblock %}

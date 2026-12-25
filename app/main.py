@@ -210,7 +210,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         return response
 
     @app.get("/")
-    def cases(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+    def cases(request: Request, q: str = "", user=Depends(current_user), con=Depends(conn, scope="function")):
         rows = con.execute(
             "SELECT c.*, k.legal_basis FROM cases c LEFT JOIN consents k ON k.case_id = c.id "
             "WHERE ? = 'admin' OR c.created_by = ? OR EXISTS (SELECT 1 FROM case_members m "
@@ -221,21 +221,28 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             have = con.execute(
                 "SELECT (SELECT COUNT(*) FROM messages WHERE case_id = ?) AS messages, "
                 "(SELECT COUNT(*) FROM ai_runs WHERE case_id = ?) AS runs, "
+                "(SELECT COUNT(*) FROM ai_runs WHERE case_id = ? AND status IN ('running', 'queued')) AS active, "
                 "(SELECT COUNT(*) FROM ai_findings f JOIN ai_runs r ON r.id = f.run_id "
-                "WHERE r.case_id = ? AND f.verdict = '') AS review", [row["id"]] * 3).fetchone()
+                "WHERE r.case_id = ? AND f.verdict = '') AS review", [row["id"]] * 4).fetchone()
             if not row["legal_basis"]:
-                stage = ("Needs consent", "", "Record consent")
+                stage = ("Needs consent", "", "Record consent", 5, "idle")
             elif not have["messages"]:
-                stage = ("Consent recorded", "/link", "Link phone")
+                stage = ("Consent recorded", "/link", "Link phone", 20, "idle")
                 stats["waiting"] += 1
             elif not have["runs"]:
-                stage = ("Ask", "/ai", "Ask a question")
+                stage = ("Ask", "/ai", "Ask a question", 40, "go")
+            elif have["active"]:
+                stage = ("Analysing", "/ai", "Watch it", 60, "go")
+            elif have["review"]:
+                stage = ("Review", "/ai", "Open results", 80, "wait")
             else:
-                stage = ("Review", "/ai", "Open results")
+                stage = ("Reviewed", "/report", "Open report", 100, "go")
             stats["review"] += have["review"]
             stats["alerts"] += alert_count(con, row["id"]) if have["messages"] else 0
             cases.append(dict(row) | {"stage": stage})
-        return render(request, "cases.html", user, cases=cases, stats=stats)
+        q = q.strip()
+        found = [c for c in cases if q.lower() in c["case_ref"].lower()]
+        return render(request, "cases.html", user, cases=found, stats=stats, q=q)
 
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):
@@ -381,7 +388,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.include_router(users.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
                                     check_csrf=check_csrf, render=render))
     app.include_router(report.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
-                                     load_case=load_case, render=render, llm=llm, writer=writer))
+                                     load_case=load_case, render=render, llm=llm,
+                                     claude=claude, writer=writer))
     app.include_router(ai.router(database=database, conn=conn, current_user=current_user,
                                  check_csrf=check_csrf, load_case=load_case, render=render,
                                  llm=llm, claude=claude, writer=writer, launch=launch or ai.in_background))

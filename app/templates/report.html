@@ -1,12 +1,20 @@
 {% extends "base.html" %}{% import "_media.html" as files %}{% set step = "report" %}{% block title %}{{ case.case_ref }} report{% endblock %}{% block head %}<script src="/static/print.js" defer></script>{% endblock %}
 {% macro refs(ids) %}{% for i in ids %}MSG-{{ "%06d"|format(i) }}{{ ", " if not loop.last }}{% endfor %}{% endmacro %}
-{% block body %}<div class="noprint"><p><button id="print">Save as PDF / Print</button> <a href="/cases/{{ case.id }}">Back to case</a>
+{% block body %}{% from "_icons.html" import icon %}<div class="noprint"><div class="bar"><h1>Case report</h1><button id="print">{{ icon("download") }}Save as PDF / Print</button></div>
+<ul class="ready" aria-label="Ready check">
+<li class="ok">{{ icon("check") }}Consent recorded</li>
+{% set altered = findings|sum(attribute="cited", start=[])|selectattr("altered")|list %}
+<li class="{{ 'no' if altered or not intact else 'ok' }}">{{ icon("cross" if altered or not intact else "check") }}{{ "Hash check failed" if altered or not intact else "Hashes verified" }}</li>
+<li class="{{ 'no' if unreviewed or not findings else 'ok' }}">{{ icon("cross" if unreviewed or not findings else "check") }}{% if unreviewed %}{{ unreviewed }} finding{{ "" if unreviewed == 1 else "s" }} still to review{% elif findings %}Findings reviewed{% else %}No confirmed findings{% endif %}</li>
+<li class="{{ 'ok' if run else 'no' }}">{{ icon("check" if run else "cross") }}{{ "AI model named in report" if run else "No analysis yet" }}</li></ul>
+<p><a href="/cases/{{ case.id }}">Back to case</a>
 · {% if annex %}<a href="?run={{ run.id if run else 0 }}">Leave out the full chat list</a>{% else %}<a href="?run={{ run.id if run else 0 }}&amp;annex=1">Add the full chat list as an annex</a>{% endif %}</p>
 {% if choices|length > 1 %}<p>Report on: {% for r in choices %}<a class="chip button quiet" href="?run={{ r.id }}">{{ r.question }}</a> {% endfor %}</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if stale %}<p class="warnbox">The confirmed findings changed after the analysis was written, so it was removed. Write it again.</p>{% endif %}
 {% if findings and writer %}<form method="post" action="/cases/{{ case.id }}/report"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="run" value="{{ run.id }}">
-<button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span></form>{% endif %}</div>
+<button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span>
+{% if upgrade %}<p><button class="quiet" name="level" value="sonnet">Sonnet report · ₹{{ upgrade_price }}</button> <span class="muted">A more careful write-up with {{ upgrade }}. ₹{{ upgrade_price }} is added to your account when it is written.</span></p>{% endif %}</form>{% endif %}</div>
 <article class="report">
 <header><strong>Smartclues Technologies LLP</strong><span>Confidential</span></header>
 <h1>WhatsApp examination report: {{ case.case_ref }}</h1>

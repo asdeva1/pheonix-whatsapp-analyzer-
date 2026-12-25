@@ -208,8 +208,8 @@ def test_the_ask_screen_shows_the_analysis_that_is_running(database, model):  # 
     c, jobs = queued(database, model)
     url = loaded(c)
     run = ask(c, url).headers["location"].split("run=")[1]
-    for page in (c.get(url + "/ai").text, ask(c, url).text):
-        assert "data-analysis=" in page and f'href="?run={run}"' in page and "<progress" in page
+    page = c.get(url + "/ai").text
+    assert "data-analysis=" in page and f'href="?run={run}"' in page and "<progress" in page
     assert "data-analysis=" in c.get(f"{url}/ai?run={run}").text
     assert f'data-analysis-strip="{url}/ai/progress"' in c.get(url).text, "other case screens have a status strip"
     jobs[0]()

@@ -1,20 +1,43 @@
-{% extends "base.html" %}{% import "_media.html" as files %}
-{% set step = "review" if current and current.status != "running" else "ask" %}
-{% block head %}{% if current and current.status == "running" %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
+{% extends "base.html" %}{% import "_media.html" as files %}{% from "_icons.html" import icon %}
+{% set active = ("running", "queued") %}
+{% set step = "review" if current and current.status not in active else "ask" %}
+{% block head %}{% if current and current.status in active %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
 {% block body %}
 {% if not available %}<h1>Ask</h1><p>AI analysis is not available on this server. It needs a local model on this server or an Anthropic API key.</p>
 {% elif not consent %}<h1>Ask</h1><p class="error">Record consent first.</p>
-{% elif current and current.status == "running" %}
-<h1>Analysing {{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }}</h1>
-{% if current.id == analysis.run %}{% include "_analysis.html" %}{% endif %}
-<ul class="steps"><li>✓ Watch triggers checked in {{ counts.messages }} messages <b>{{ counts.flags }} flagged</b></li>
-<li>{% if current.parts %}✓ Messages to read <b>{{ current.selected }}</b>{% else %}● Picking out the messages to read{% endif %}</li>
-<li>● AI reading and writing findings</li></ul>
+{% elif current and current.status in active %}
+{% set waiting = current.status == "queued" %}
+<div class="bar"><h1>{{ "Waiting in line" if waiting else "Live analysis" }}</h1><div class="actions">
+<button type="button" class="quiet" data-pause hidden>Pause live view</button>
+<details class="confirm"><summary class="button quiet danger">{{ icon("stop") }}{{ "Cancel" if waiting else "Stop" }}</summary>
+<form method="post" action="/cases/{{ case.id }}/ai/runs/{{ current.id }}/stop"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<b>{{ "Take this question out of the line?" if waiting else "Stop this analysis?" }}</b>
+<span class="muted">{{ "Nothing has been read and it does not count towards your month." if waiting else "Findings already found are kept. The rest is not read." }}</span>
+<button class="stop">{{ "Cancel" if waiting else "Stop" }}</button></form></details></div></div>
+{% set run = current %}{% set state = current.status %}{% set done_parts = analysis.done if analysis and analysis.run == current.id else current.done %}
+<div data-analysis="/cases/{{ case.id }}/ai/progress?run={{ current.id }}" data-run="{{ current.id }}" data-state="{{ current.status }}">
+{% if waiting %}<section class="hero"><p>{{ current.question }}</p>
+<p class="percent"><b data-a="ahead">{{ ahead }}</b></p>
+<p data-a="text">{{ ahead }} {{ "analysis" if ahead == 1 else "analyses" }} ahead of you. Yours starts by itself.</p></section>
+{% elif analysis and analysis.run == current.id %}{% include "_analysis.html" %}{% endif %}
+<ol class="stages">
+<li class="done"><span>{{ icon("check", 18) }}</span><div><b>Triggers checked</b><small>{{ counts.flags }} flagged in {{ counts.messages }}</small></div></li>
+<li data-stage="picked" class="{{ 'done' if current.parts else 'now' if not waiting else '' }}"><span>2</span><div><b>Messages picked</b><small data-a="selected">{{ current.selected if current.parts else "…" }}</small></div></li>
+<li data-stage="reading" class="{{ 'now' if current.parts else '' }}"><span>3</span><div><b>AI reading</b><small>{{ current.model }}</small></div></li>
+<li><span>4</span><div><b>Findings ready</b><small>for your review</small></div></li></ol>
+{% if not waiting %}<div class="split"><section class="panel"><h2>Findings arriving · <span data-a="findings">{{ analysis.findings if analysis and analysis.run == current.id else 0 }}</span></h2>
+<ul class="arriving" data-a="latest">{% for f in latest %}<li>{{ icon("check") }}<div><b>{{ f.text }}</b><small>{{ f.messages }} message{{ "" if f.messages == 1 else "s" }}</small></div></li>{% endfor %}</ul>
+<p class="muted">You check each one against its messages when the reading finishes.</p></section>
+<section class="panel"><h2>Activity</h2><dl><dt>Model</dt><dd>{{ current.model }}</dd><dt>Mode</dt><dd>{{ current.mode|capitalize }}</dd><dt>Parts read</dt><dd data-a="parts">{% if current.parts %}{{ current.done }} of {{ current.parts }}{% else %}…{% endif %}</dd><dt>Messages in case</dt><dd>{{ counts.messages }}</dd></dl></section></div>{% endif %}
+</div>
 {% if current.mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed. Full mode reads every message.</p>{% endif %}
-<p class="muted">You can leave this screen. It keeps running.</p>
-<form method="post" action="/cases/{{ case.id }}/ai/runs/{{ current.id }}/stop"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop</button></form>
+<p class="muted">You can leave this screen. It keeps {{ "its place" if waiting else "running" }}.</p>
 {% elif current %}
-<div class="bar"><h1>{{ current.question }}</h1><a class="button quiet" href="/cases/{{ case.id }}/ai">Ask a follow-up question</a></div>
+{% set checked = findings|selectattr("row.verdict")|list|length %}
+<div class="bar"><h1>Review findings</h1><div class="actions">{% if findings %}<span class="muted">{{ checked }} of {{ findings|length }} checked</span>{% endif %}
+<a class="button quiet" href="/cases/{{ case.id }}/ai">Ask a follow-up question</a>
+{% if findings %}<a class="button" href="/cases/{{ case.id }}/report?run={{ current.id }}">{{ icon("report") }}Make report</a>{% endif %}</div></div>
+<p class="question">{{ current.question }}</p>
 <p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine.startswith("claude") else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.matched > current.selected %} ({{ current.matched }} matched; the limit left some out){% endif %}{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
 {% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
 {% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
@@ -22,39 +45,45 @@
 {% if current.status == "done" and not findings %}<p class="warnbox">No findings. This does not show that nothing relevant exists.{% if current.mode == "quick" %} Try Full mode.{% endif %}</p>{% endif %}
 {% if findings %}<div class="review"><div class="list">
 {% for f in findings %}<a class="finding {% if f.row.id == chosen.row.id %}on{% endif %}" href="?run={{ current.id }}&amp;finding={{ f.row.id }}"><strong>{{ f.row.finding }}</strong>
-<span class="muted">{{ f.cited|length }} message{{ "" if f.cited|length == 1 else "s" }}{% if f.row.verdict %} · {{ verdicts[f.row.verdict] }}{% endif %}</span>
+<span class="muted">{{ f.cited|length }} message{{ "" if f.cited|length == 1 else "s" }}</span>
+<span class="tag {{ f.row.verdict }}">{{ verdicts[f.row.verdict] if f.row.verdict else "Not checked" }}</span>
 {% if f.flags %}<span class="flag">⚑ {{ f.flags|join(" · ") }}</span>{% endif %}</a>{% endfor %}</div>
-<div class="chat" id="f{{ chosen.row.id }}"><header><div>{% if chosen.row.verdict %}{{ verdicts[chosen.row.verdict] }} {{ chosen.row.reviewed_by }} at {{ chosen.row.reviewed_at }} (UTC){% else %}Not yet checked.{% endif %}</div>
-<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ chosen.row.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<button name="verdict" value="confirmed">Confirm</button> <button class="quiet" name="verdict" value="rejected">Reject</button></form></header>
+<div class="chat" id="f{{ chosen.row.id }}"><header><b>Evidence in context</b><span class="muted">{% if chosen.row.verdict %}{{ verdicts[chosen.row.verdict] }} {{ chosen.row.reviewed_by }} at {{ chosen.row.reviewed_at }} (UTC){% else %}Not yet checked.{% endif %}</span></header>
 {% set last = namespace(chat="") %}
 {% for t in thread %}{% if t.chat != last.chat %}<h3>{{ t.chat }}</h3>{% set last.chat = t.chat %}{% endif %}
-<div class="bubble {% if t.cited %}cited{% endif %} {% if t.m.sender == case.holder_name %}mine{% endif %}"><small>{{ t.m.sender or "(system)" }} · {{ t.m.sent_at }} · MSG-{{ "%06d"|format(t.m.id) }}</small>
+<div class="bubble {% if t.cited %}cited{% endif %} {% if t.m.sender == case.holder_name %}mine{% endif %}"><small>{{ t.m.sender or "(system)" }} · {{ t.m.sent_at }} · MSG-{{ "%06d"|format(t.m.id) }}{% if t.cited and not t.altered %} · hash verified{% endif %}</small>
 <div class="body">{{ highlight(t.m.body, t.m.kind, rules) }}</div>{{ files.show(case.id, t.m, media) }}
 {% if t.altered %}<strong class="error">HASH MISMATCH</strong>{% endif %}</div>{% endfor %}
+<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ chosen.row.id }}" class="actions"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<button name="verdict" value="confirmed">{{ icon("check") }}Confirm</button><button class="quiet" name="verdict" value="rejected">{{ icon("cross") }}Reject</button>{% if chosen.row.verdict %}<button class="quiet" name="verdict" value="undo">Undo</button>{% endif %}</form>
 <p class="muted">Highlighted messages support the finding. Only confirmed findings go in the report.</p></div></div>{% endif %}
 {% else %}
-{% if counts.messages %}<p class="done">{{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }} · {{ counts.messages }} message{{ "" if counts.messages == 1 else "s" }} · {{ counts.media }} file{{ "" if counts.media == 1 else "s" }} copied · {{ counts.flags }} flagged by watch triggers · <a href="/cases/{{ case.id }}/messages">View or search all messages</a></p>
+<div class="stats icons">
+<div class="teal">{{ icon("ask", 28) }}<p><b>{{ counts.chats }}</b>chat{{ "" if counts.chats == 1 else "s" }}</p></div>
+<div class="blue">{{ icon("lines", 28) }}<p><b>{{ counts.messages }}</b>message{{ "" if counts.messages == 1 else "s" }}</p></div>
+<div class="violet">{{ icon("file", 28) }}<p><b>{{ counts.media }}</b>file{{ "" if counts.media == 1 else "s" }} copied</p></div>
+<div class="amber">{{ icon("flag", 28) }}<p><b>{{ counts.flags }}</b>flagged</p></div></div>
+{% if counts.messages %}<p class="muted"><a href="/cases/{{ case.id }}/messages">View or search all messages</a></p>
 {% else %}<p class="warnbox">No chats yet. <a href="/cases/{{ case.id }}/link">Link the phone</a> or <a href="/cases/{{ case.id }}/messages">import an export</a>.</p>{% endif %}
-<div class="askgrid"><div>
-{% if running_run %}{% include "_analysis.html" %}<p><a class="button" href="?run={{ running_run.id }}">Open this analysis</a></p>{% endif %}
-<h1>What do you want to find?</h1>
-<p class="muted">Ask in English, తెలుగు or हिन्दी. Telugu typed in English letters is fine.</p>
+{% if running_run %}{% set run = running_run %}{% set state = running_run.status %}<div data-analysis="/cases/{{ case.id }}/ai/progress?run={{ run.id }}" data-run="{{ run.id }}" data-state="{{ state }}">{% if state == "running" %}{% include "_analysis.html" %}{% else %}<p class="warnbox">“{{ run.question }}” is waiting in line.</p>{% endif %}</div><p><a class="button" href="?run={{ run.id }}">Open this analysis</a></p>{% endif %}
+<div class="bar"><h1>What do you want to find?</h1>
+{% if left is not none %}<div class="meter"><b>{{ left }} of {{ limit }} analyses left this month</b><progress max="{{ limit }}" value="{{ left }}">{{ left }}</progress></div>{% endif %}</div>
+<div class="presets">{% for key, preset in presets.items() %}<button type="button" class="preset" data-question="{{ preset[1] }}" aria-pressed="false">{{ icon(key, 26) }}<b>{{ preset[0] }}</b></button>{% endfor %}</div>
 <form method="post" action="/cases/{{ case.id }}/ai" class="ask"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<textarea id="question" name="question" rows="4" maxlength="1000" required aria-label="Your question" placeholder="For example: who discussed commission payments, and when?"></textarea>
+<label for="question">Your question (English, తెలుగు or हिन्दी; Telugu in English letters is fine)</label>
+<textarea id="question" name="question" rows="3" maxlength="1000" required placeholder="For example: who discussed commission payments, and when?"></textarea>
+<div class="row">
+{% if usable %}<fieldset class="choices"><legend>AI</legend>{% for name in usable %}<label class="choice"><input type="radio" name="engine" value="{{ name }}" {% if loop.first %}checked{% endif %}><span><b>{{ engines[name].name }}</b><small>{{ {"claude": "Claude · bulk reading, low cost", "claude_deep": "Claude · careful re-check, dearer"}.get(name, "Local model · stays on this server") }}</small></span></label>{% endfor %}</fieldset>{% endif %}
+<fieldset class="choices pills"><legend>Reading</legend><label class="choice"><input type="radio" name="mode" value="quick" checked><span>Quick: related messages</span></label><label class="choice"><input type="radio" name="mode" value="full"><span>Full: every message (slower)</span></label></fieldset></div>
 <div class="row"><label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
-<label>AI <select name="engine">{% for name in usable %}<option value="{{ name }}">{{ {"claude": "Claude, low cost", "claude_deep": "Claude, deeper and dearer"}.get(name, "Local model") }}: {{ engines[name].name }}</option>{% endfor %}</select></label>
-<label>Reading <select name="mode"><option value="quick">Quick: related messages</option><option value="full">Full: every message (slower)</option></select></label>
 <label>Quick reads at most <input type="number" name="limit" value="5000" min="0" step="500"></label>
-<button {% if not usable %}disabled{% endif %}>Analyse →</button></div></form>
-<div class="chips">{% for key, preset in presets.items() %}<button type="button" class="chip" data-question="{{ preset[1] }}">{{ preset[0] }}</button>{% endfor %}</div>
+<button class="go" {% if not usable or left == 0 %}disabled{% endif %}>{{ icon("search") }}Analyse</button></div></form>
 <p class="muted">With Claude you see the estimated cost before anything is read. A limit of 0 means no limit.</p>
 {% if "claude" in engines %}{% if cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
+<h2>Watch triggers: tap to switch on or off</h2>
+<div class="triggers">{% for t in rules %}<form method="post" action="/cases/{{ case.id }}/triggers"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="name" value="{{ t.name }}"><input type="hidden" name="active" value="{{ 0 if t.active else 1 }}">
+<button class="trigger {% if t.active %}on{% endif %}" aria-pressed="{{ 'true' if t.active else 'false' }}"><b>{{ t.name }}</b><small>{{ "On" if t.active else "Off" }}</small></button></form>{% endfor %}
+<form method="post" action="/cases/{{ case.id }}/triggers" class="add"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input name="add" maxlength="60" required aria-label="Word, number or name" placeholder="Word, number or name"><button class="quiet">+ Add</button></form></div>
 <p class="muted">AI can miss things and get things wrong. Check each finding against its messages.</p>
 {% if runs %}<h2>Earlier questions</h2>{% for r in runs %}<a class="finding" href="?run={{ r.id }}"><span>Run {{ r.id }}: {{ r.question }}</span><span class="muted">{{ r.status }}</span></a>{% endfor %}{% endif %}
-</div>
-<aside class="card"><h2>Watch triggers</h2><p class="muted">Matches are highlighted in every chat.</p>
-{% for t in rules %}<form method="post" action="/cases/{{ case.id }}/triggers"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="name" value="{{ t.name }}"><input type="hidden" name="active" value="{{ 0 if t.active else 1 }}">
-<button class="trigger {% if t.active %}on{% endif %}" aria-pressed="{{ 'true' if t.active else 'false' }}"><b>{{ t.name }}</b><small>{{ "On" if t.active else "Off" }}</small></button></form>{% endfor %}
-<form method="post" action="/cases/{{ case.id }}/triggers" class="row"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input name="add" maxlength="60" required aria-label="Word, number or name" placeholder="Word, number or name"><button class="quiet">+ Add</button></form></aside></div>
 {% endif %}{% endblock %}

@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, cost, writeup
+from . import audit, cost, usage, writeup
 from .ai import cloud_allowed
 from .chats import media_for, message_hash
 from .llm import LLMError
@@ -26,11 +26,14 @@ def confirmed(con, case_id: int, run_id: int) -> list:
     return findings
 
 
-def router(*, conn, current_user, check_csrf, load_case, render, llm, writer) -> APIRouter:
+def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, writer) -> APIRouter:
     routes = APIRouter()
 
-    def writer_for(con, case_id):
-        return writer if writer and cloud_allowed(con, case_id) else llm
+    def writers(con, case_id):
+        """The model that writes by default (low cost), and the paid upgrade if there is one."""
+        if not claude or not cloud_allowed(con, case_id):
+            return llm, None
+        return claude, writer if writer and writer.name != claude.name else None
 
     def page(request, user, con, case, consent, run_id=0, annex=0, status=200, error=None):
         imports = [dict(r) for r in con.execute(
@@ -41,7 +44,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, writer) ->
         run = next((r for r in asked if r["id"] == run_id), None) or \
             next((r for r in asked if r["confirmed"]), asked[0] if asked else None)
         findings, rejected, unreviewed, analysis, stale, price = [], 0, 0, None, False, None
-        model = writer_for(con, case["id"])
+        model, upgrade = writers(con, case["id"])
         if run:
             findings = confirmed(con, case["id"], run["id"])
             for row in con.execute("SELECT verdict FROM ai_findings WHERE run_id = ?", (run["id"],)).fetchall():
@@ -72,7 +75,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, writer) ->
         head = con.execute("SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
         return render(request, "report.html", user, status, **data, annex=annex, error=error, stale=stale,
                       choices=[r for r in asked if r["confirmed"]], writer=model.name if model else None,
-                      price=price, generated=generated, reference=reference, head=head,
+                      price=price, upgrade=upgrade.name if upgrade else None, upgrade_price=usage.sonnet_price(), generated=generated, reference=reference, head=head,
                       intact=audit.verify(con), preparer=user["full_name"] or user["username"])
 
     def loaded(con, case_id, user):
@@ -88,13 +91,15 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, writer) ->
         return page(request, user, con, case, consent, run, annex)
 
     @routes.post("/cases/{case_id}/report")
-    def write(request: Request, case_id: int, csrf: str = Form(), run: int = Form(),
+    def write(request: Request, case_id: int, csrf: str = Form(), run: int = Form(), level: str = Form(""),
               user=Depends(current_user), con=Depends(conn, scope="function")):
         check_csrf(user, csrf)
         case, consent = loaded(con, case_id, user)
         row = con.execute("SELECT question FROM ai_runs WHERE id = ? AND case_id = ?", (run, case_id)).fetchone()
         findings = confirmed(con, case_id, run) if row else []
-        model = writer_for(con, case_id)
+        model, upgrade = writers(con, case_id)
+        if level == "sonnet":
+            model = upgrade
         if not findings or not model:
             raise HTTPException(409, "Confirm at least one finding, and allow an AI, before writing the analysis")
         text = writeup.prompt(row["question"], findings)
@@ -111,6 +116,9 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, writer) ->
                     (run, json.dumps(body, ensure_ascii=False), model.name, writeup.digest(findings),
                      user["username"], audit.now()))
         audit.record(con, user["username"], "report.written", f"{case['case_ref']} run={run} model={model.name}")
+        if level == "sonnet":   # charged only once it has been written
+            audit.record(con, user["username"], "report.sonnet",
+                         f"{case['case_ref']} run={run} price=₹{usage.sonnet_price()}")
         return RedirectResponse(f"/cases/{case_id}/report?run={run}", 303)
 
     return routes

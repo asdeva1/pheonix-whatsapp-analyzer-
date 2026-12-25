@@ -21,6 +21,7 @@
 {% if progress.state == "running" %}<p class="muted">Keep the phone online. You can ask questions while this runs. An answer given now may not include every file.</p>{% endif %}
 {% if progress.state == "paused" %}<p class="warnbox">The messages are saved. Files still to come can be copied while the phone stays linked.</p>{% endif %}
 <p class="muted">"Not available" means WhatsApp no longer supplied the file, or it is larger than 16 MB.</p>
+{% if progress.state == "finished" %}<section class="donecard"><span>{% from "_icons.html" import icon %}{{ icon("check", 40) }}</span><h2>Copy complete</h2><p class="muted">Each message and file has a hash.{% if progress.unlinked %} Phoenix has been removed from the phone.{% endif %}</p></section>{% endif %}
 <div class="row"><a class="button" href="/cases/{{ case.id }}/ai">Ask a question</a>
 {% if progress.state == "paused" %}<form method="post" action="/cases/{{ case.id }}/link/resume"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button data-busy="Reading the file list…">Resume copying</button></form>{% endif %}
 {% if progress.state in ("running", "paused") %}<form method="post" action="/cases/{{ case.id }}/link/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop copying and unlink</button></form>{% endif %}</div>

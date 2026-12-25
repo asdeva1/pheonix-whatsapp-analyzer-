@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, security
+from . import audit, security, usage
 from .cli import create_user
 
 ROLES = ("examiner", "admin")
@@ -15,7 +15,11 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
     Admin = Depends(admin_user)
 
     def users_page(request, user, con, status=200, error=None):
-        rows = con.execute("SELECT username, full_name, role, active FROM users ORDER BY id").fetchall()
+        rows = [dict(r) for r in con.execute("SELECT username, full_name, role, active FROM users ORDER BY id")
+                .fetchall()]
+        for r in rows:
+            r["analyses"] = usage.analyses(con, r["username"])
+            r["sonnet"] = usage.sonnet_reports(con, r["username"])
         return render(request, "users.html", user, status, error=error, rows=rows, roles=ROLES,
                       minimum=security.MIN_PASSWORD)
 
