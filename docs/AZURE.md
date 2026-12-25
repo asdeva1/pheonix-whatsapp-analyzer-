@@ -1,6 +1,6 @@
 # Run Phoenix on Azure (nothing is installed on your computer)
 
-Everything is done in the Azure website. About US$40 a month for a `Standard_B2s` (2 vCPU, 4 GB) in
+Everything is done in the Azure website. About US$25 a month for a `Standard_B2als_v2` (2 vCPU, 4 GB) in
 Central India with disk and fixed IP, plus Claude usage. Check current prices in Azure.
 
 ## 1. Create the server
@@ -15,7 +15,7 @@ resource group and Central India, type your public IP and a password, then **Rev
 | Name | phoenix |
 | Region | Central India |
 | Image | Ubuntu Server 24.04 LTS (x64) |
-| Size | Standard_B2s |
+| Size | Standard_B2als_v2 |
 | Authentication | Password, user name `phoenixadmin` (you type the password) |
 | Public inbound ports | None |
 | OS disk | 30 GiB or more, Standard SSD (Azure encrypts it) |
