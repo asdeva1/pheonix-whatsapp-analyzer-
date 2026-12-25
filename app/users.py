@@ -1,4 +1,6 @@
 """User management for admins, and each user's own account page."""
+import time
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
@@ -14,22 +16,24 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
     User = Depends(current_user)
     Admin = Depends(admin_user)
 
-    def users_page(request, user, con, status=200, error=None):
-        rows = [dict(r) for r in con.execute("SELECT username, full_name, role, active FROM users ORDER BY id")
-                .fetchall()]
+    def users_page(request, user, con, status=200, error=None, q=""):
+        rows = [dict(r) for r in con.execute("SELECT username, full_name, role, active, locked_until, reset_requested "
+                                             "FROM users ORDER BY id").fetchall()]
+        rows = [r for r in rows if q.lower() in (r["username"] + " " + r["full_name"]).lower()]
         for r in rows:
             r["analyses"] = usage.analyses(con, r["username"])
             r["sonnet"] = usage.sonnet_reports(con, r["username"])
+            r["locked"] = r["locked_until"] > time.time()
         return render(request, "users.html", user, status, error=error, rows=rows, roles=ROLES,
-                      minimum=security.MIN_PASSWORD)
+                      minimum=security.MIN_PASSWORD, q=q, limit=usage.monthly_limit())
 
     def account_page(request, user, status=200, error=None, message=None):
         return render(request, "account.html", user, status, error=error, message=message,
                       minimum=security.MIN_PASSWORD)
 
     @routes.get("/users")
-    def users(request: Request, user=Admin, con=Db):
-        return users_page(request, user, con)
+    def users(request: Request, q: str = "", user=Admin, con=Db):
+        return users_page(request, user, con, q=q.strip()[:100])
 
     @routes.post("/users")
     def add(request: Request, csrf: str = Form(), username: str = Form(), full_name: str = Form(""),
@@ -79,10 +83,19 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
             return users_page(request, user, con, 400, "Change your own password under My account.")
         if len(password) < security.MIN_PASSWORD:
             return users_page(request, user, con, 400, f"The password needs at least {security.MIN_PASSWORD} characters.")
-        con.execute("UPDATE users SET pw_hash = ?, must_change = 1, failed = 0, locked_until = 0 WHERE id = ?",
+        con.execute("UPDATE users SET pw_hash = ?, must_change = 1, failed = 0, locked_until = 0, "
+                    "reset_requested = '' WHERE id = ?",
                     (security.hash_password(password), row["id"]))
         con.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
         audit.record(con, user["username"], "user.password_reset", username)
+        return RedirectResponse("/users", 303)
+
+    @routes.post("/users/{username}/unlock")
+    def unlock(username: str, csrf: str = Form(), user=Admin, con=Db):
+        check_csrf(user, csrf)
+        row = target(con, user, username)
+        con.execute("UPDATE users SET failed = 0, locked_until = 0 WHERE id = ?", (row["id"],))
+        audit.record(con, user["username"], "user.unlocked", username)
         return RedirectResponse("/users", 303)
 
     @routes.get("/account")

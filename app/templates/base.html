@@ -1,18 +1,23 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>{% block head %}{% endblock %}</head>
-<body class="{{ 'app' if user else 'signin' }}">
+<title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v={{ assets }}"><script src="/static/app.js?v={{ assets }}" defer></script>{% block head %}{% endblock %}</head>
+<body class="{% block bodyclass %}{{ 'app' if user else 'signin' }}{% endblock %}">
 {% if user %}{% from "_icons.html" import icon %}<nav><a class="brand" href="/"><strong>Phoenix</strong><small>Smartclues Technologies{% if case is defined and case %} · {{ case.case_ref }}{% endif %}</small></a>
-{% if case is defined and case %}{% set at = "/cases/%d"|format(case.id) %}
-<a href="/">{{ icon("cases") }}All cases</a>
-<a href="{{ at }}" {% if step == "case" %}class="on"{% endif %}>{{ icon("case") }}Case and consent</a>
+<span class="group">Work</span>
+<a href="/" {% if step == "home" %}class="on"{% endif %}>{{ icon("home") }}Home</a>
+<a href="/cases" {% if step == "cases" %}class="on"{% endif %}>{{ icon("cases") }}Cases</a>
+{% if case is defined and case %}{% set at = "/cases/%d"|format(case.id) %}<span class="group">This case</span>
+<a href="{{ at }}" {% if step == "case" %}class="on"{% endif %}>{{ icon("case") }}Overview</a>
 <a href="{{ at }}/link" {% if step == "link" %}class="on"{% endif %}>{{ icon("link") }}Link phone</a>
 <a href="{{ at }}/ai" {% if step == "ask" %}class="on"{% endif %}>{{ icon("ask") }}Ask</a>
 <a href="{{ at }}/review" {% if step == "review" %}class="on"{% endif %}>{{ icon("review") }}Review</a>
 <a href="{{ at }}/report" {% if step == "report" %}class="on"{% endif %}>{{ icon("report") }}Report</a>
-{% else %}<a href="/" {% if step == "cases" %}class="on"{% endif %}>{{ icon("cases") }}Cases</a>{% if user.role == "admin" %}<a href="/users">{{ icon("users") }}Users</a><a href="/audit">{{ icon("audit") }}Audit log</a>{% endif %}{% endif %}
+{% elif user.role == "admin" %}<span class="group">Admin</span>
+<a href="/admin" {% if step == "admin" %}class="on"{% endif %}>{{ icon("secrecy") }}Admin panel</a>
+<a href="/users" {% if step == "users" %}class="on"{% endif %}>{{ icon("users") }}Users</a>
+<a href="/audit">{{ icon("audit") }}Audit log</a>{% endif %}
 <div class="me"><a href="/account">My account</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Sign out {{ user.username }}</button></form></div></nav>{% endif %}
-<div class="page">{% if user and case is defined and case and step != "link" %}<a class="strip" hidden href="/cases/{{ case.id }}/link" data-strip="/cases/{{ case.id }}/link/progress"><span></span><progress max="100" value="0"></progress><b>View status</b></a>{% endif %}{% if user and case is defined and case and not (running_run is defined and running_run) %}<a class="strip" hidden href="/cases/{{ case.id }}/ai" data-analysis-strip="/cases/{{ case.id }}/ai/progress"><span></span><progress max="100" value="0"></progress><b>View analysis</b></a>{% endif %}<main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<div class="page">{% if user and case is defined and case and step != "link" %}<a class="strip" hidden href="/cases/{{ case.id }}/link" data-strip="/cases/{{ case.id }}/link/progress"><span></span><progress max="100" value="0"></progress><b>View status</b></a>{% endif %}{% if user and case is defined and case and not (running_run is defined and running_run) %}<a class="strip" hidden href="/cases/{{ case.id }}/ai" data-analysis-strip="/cases/{{ case.id }}/ai/progress"><span></span><progress max="100" value="0"></progress><b>View analysis</b></a>{% endif %}<main>{% if error and self.bodyclass()|trim != "split-login" %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
 <footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer></div>
 </body></html>

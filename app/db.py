@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS case_triggers (
   active INTEGER NOT NULL, PRIMARY KEY (case_id, name));
 CREATE TABLE IF NOT EXISTS cloud_consents (
   case_id INTEGER PRIMARY KEY REFERENCES cases(id), recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (
+  name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -80,7 +82,8 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
 NEW_COLUMNS = {
     "users": {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
-        "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0"},
+        "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",
+        "reset_requested": "TEXT NOT NULL DEFAULT ''"},
     "ai_runs": {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
         "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from . import audit, cost, usage, writeup
-from .ai import cloud_allowed
+from .ai import cloud_allowed, cloud_record
 from .chats import media_for, message_hash
 from .llm import LLMError
 
@@ -66,7 +66,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
                 "totals": {"chats": len(imports), "messages": sum(i["kept"] for i in imports),
                            "sha256": hashlib.sha256("".join(sorted(i["file_sha256"] for i in imports))
                                                     .encode()).hexdigest()}}
-        cloud = cloud_allowed(con, case["id"])
+        cloud = cloud_record(con, case["id"])
         data["cloud"] = dict(cloud) if cloud else None
         generated = audit.now()
         reference = hashlib.sha256(json.dumps([data, user["username"], generated], sort_keys=True,

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "home" %}{% block body %}
+<div class="bar"><div><h1>Welcome, {{ user.full_name or user.username }}</h1><span class="muted">What needs you today</span></div><a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div>
+<div class="stats icons"><div>{{ icon("cases", 28) }}<p><b>{{ stats.open }}</b>Open cases</p></div><div>{{ icon("ask", 28) }}<p><b>{{ stats.running }}</b>Running or waiting</p></div>
+<div>{{ icon("review", 28) }}<p><b>{{ stats.review }}</b>Findings to review</p></div>{% if left is not none %}<div>{{ icon("report", 28) }}<p><b>{{ left }} of {{ limit }}</b>Analyses left this month</p></div>{% endif %}</div>
+<div class="split"><section class="panel"><h2>Continue working</h2>
+{% for c in todo %}<div class="todo"><div><b>{{ c.case_ref }}</b><br><span class="muted">{{ c.matter }}</span></div><span class="pill {{ c.stage[4] }}">{{ c.stage[0] }}</span><a class="button quiet" href="/cases/{{ c.id }}{{ c.stage[1] }}">{{ c.stage[2] }}</a></div>
+{% else %}<p class="muted">Nothing waiting. Start with a new case.</p>{% endfor %}</section>
+<section class="panel"><h2>How a case runs</h2><ol class="how">{% for s in ["Record consent", "Link the phone", "Ask a question", "Review findings", "Download the report"] %}<li><span>{{ loop.index }}</span>{{ s }}</li>{% endfor %}</ol></section></div>{% endblock %}

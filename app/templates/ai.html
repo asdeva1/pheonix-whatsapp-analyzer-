@@ -79,7 +79,7 @@
 <label>Quick reads at most <input type="number" name="limit" value="5000" min="0" step="500"></label>
 <button class="go" {% if not usable or left == 0 %}disabled{% endif %}>{{ icon("search") }}Analyse</button></div></form>
 <p class="muted">With Claude you see the estimated cost before anything is read. A limit of 0 means no limit.</p>
-{% if "claude" in engines %}{% if cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
+{% if "claude" in engines %}{% if not cloud_on %}<p class="muted">Cloud analysis is switched off by an administrator.</p>{% elif cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
 <h2>Watch triggers: tap to switch on or off</h2>
 <div class="triggers">{% for t in rules %}<form method="post" action="/cases/{{ case.id }}/triggers"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="name" value="{{ t.name }}"><input type="hidden" name="active" value="{{ 0 if t.active else 1 }}">
 <button class="trigger {% if t.active %}on{% endif %}" aria-pressed="{{ 'true' if t.active else 'false' }}"><b>{{ t.name }}</b><small>{{ "On" if t.active else "Off" }}</small></button></form>{% endfor %}

@@ -168,7 +168,8 @@ def check_cloud(database, run) -> None:
     if run["engine"].startswith("claude"):
         with database.connect() as con:
             if not cloud_allowed(con, run["case_id"]):
-                raise LLMError("Consent to send content to Anthropic was withdrawn. The run stopped.")
+                raise LLMError("Consent to send content to Anthropic was withdrawn, or cloud analysis "
+                               "was switched off. The run stopped.")
 
 
 def messages_of(con, case_id: int, chat: int) -> list:
@@ -305,8 +306,20 @@ def progress_of(con, run) -> dict:
                                             "ORDER BY id DESC LIMIT 4", (run["id"],)).fetchall()]}
 
 
-def cloud_allowed(con, case_id: int):
+def cloud_enabled(con) -> bool:
+    """The admin's switch for this server. On unless turned off."""
+    row = con.execute("SELECT value FROM settings WHERE name = 'cloud_ai'").fetchone()
+    return not row or row["value"] != "off"
+
+
+def cloud_record(con, case_id: int):
+    """The holder's recorded consent, which reports always state."""
     return con.execute("SELECT * FROM cloud_consents WHERE case_id = ?", (case_id,)).fetchone()
+
+
+def cloud_allowed(con, case_id: int):
+    """The consent record, if content may be sent now."""
+    return cloud_record(con, case_id) if cloud_enabled(con) else None
 
 
 def router(*, database, conn, current_user, check_csrf, load_case, render, llm, claude, writer,
@@ -376,7 +389,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         limit = usage.monthly_limit()
         left = max(0, limit - usage.analyses(con, user["username"])) if limit and "claude" in engines else None
         return render(request, "ai.html", user, status, case=case, consent=consent, error=error,
-                      available=bool(engines), engines=engines, usable=usable, cloud=cloud, chats=chats,
+                      available=bool(engines), engines=engines, usable=usable, cloud=cloud, cloud_on=cloud_enabled(con), chats=chats,
                       presets=PRESETS, verdicts=VERDICTS, runs=runs, current=current, rules=rules,
                       counts=counts, findings=findings,
                       analysis=progress_of(con, running) if running else None, running_run=running, chosen=chosen, thread=thread,

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "admin" %}{% block body %}
+<div class="bar"><div><h1>Admin panel</h1><span class="muted">Users, requests, usage and settings</span></div><a class="button" href="/users#new">{{ icon("plus") }}Create user</a></div>
+<div class="stats icons"><div>{{ icon("users", 28) }}<p><b>{{ active }}</b>Active users</p></div><div>{{ icon("secrecy", 28) }}<p><b>{{ requests|length }}</b>Password requests</p></div>
+<div>{{ icon("ask", 28) }}<p><b>{{ total }}</b>Analyses this month</p></div><div>{{ icon("case", 28) }}<p><b>{{ locked }}</b>Locked accounts</p></div></div>
+<div class="two"><section class="panel"><h2>Password requests</h2>
+{% for p in requests %}<div class="todo"><div><b>{{ p.username }}</b><br><span class="muted">Asked {{ p.reset_requested[:16]|replace("T", " ") }} UTC</span></div><a class="button quiet" href="/users?q={{ p.username|urlencode }}">Reset password</a></div>
+{% else %}<p class="muted">No requests. Check the person is who they say before you reset.</p>{% endfor %}</section>
+<section class="panel"><h2>Usage by person</h2>{% for p in people %}<div class="use"><span>{{ p.username }}</span>{% if limit %}<progress max="{{ limit }}" value="{{ p.analyses }}" aria-label="Analyses used by {{ p.username }}"></progress>{% endif %}<b>{{ p.analyses }}{% if limit %}/{{ limit }}{% endif %}</b></div>{% endfor %}</section></div>
+<section class="panel switch" id="cloud"><div><h2>Cloud AI analysis: {{ "on" if cloud_on else "off" }}</h2><p class="muted">Each case still records the holder's consent, and the report states how it was analysed.</p></div>
+<form method="post" action="/admin/cloud"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="enabled" value="{{ 'no' if cloud_on else 'yes' }}"><button {% if cloud_on %}class="quiet"{% endif %}>Turn {{ "off" if cloud_on else "on" }} for this server</button></form></section>{% endblock %}

@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<h1>Reset password</h1>
+<form method="post" action="/forgot" class="card"><p class="muted">Your administrator gets the request and gives you a temporary password. You choose a new one when you sign in.</p>
+<label>Username <input name="username" required maxlength="64" autocomplete="username"></label><button>Send request</button>
+{% if sent %}<p class="done" role="status">If that account exists, your administrator has the request.</p>{% endif %}
+<a href="/login">Back to sign in</a></form>{% endblock %}

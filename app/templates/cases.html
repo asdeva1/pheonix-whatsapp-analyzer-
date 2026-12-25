@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "cases" %}{% block body %}
-<div class="bar"><h1>Cases</h1><div class="actions"><form method="get" action="/" class="search" role="search"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search by case reference" placeholder="Case reference"><button class="quiet">Search</button></form>
+<div class="bar"><h1>Cases</h1><div class="actions"><form method="get" action="/cases" class="search" role="search"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search by case reference" placeholder="Case reference"><button class="quiet">Search</button></form>
 <a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div></div>
 <div class="stats"><div><span>Open cases</span><b>{{ stats.open }}</b></div><div><span>Waiting to link</span><b>{{ stats.waiting }}</b></div><div><span>Findings to review</span><b>{{ stats.review }}</b></div><div class="warn"><span>Watch alerts</span><b>{{ stats.alerts }}</b></div></div>
 <div class="cards">{% for c in cases %}<article class="casecard">

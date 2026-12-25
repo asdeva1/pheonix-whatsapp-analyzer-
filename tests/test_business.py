@@ -169,8 +169,8 @@ def test_review_in_the_menu_opens_the_latest_finished_run(database):  # noqa: F8
 def test_cases_can_be_searched_by_reference(database):  # noqa: F811
     c, _ = queued(database, FakeModel())
     loaded(c)
-    assert "SC-TEST-001" in c.get("/?q=test-001").text
-    page = c.get("/?q=nothing").text
+    assert "SC-TEST-001" in c.get("/cases?q=test-001").text
+    page = c.get("/cases?q=nothing").text
     assert "SC-TEST-001" not in page and "No case matches" in page
 
 
