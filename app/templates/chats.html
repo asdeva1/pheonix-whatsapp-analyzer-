@@ -10,15 +10,15 @@
 <label class="check"><input type="checkbox" name="in_scope" value="yes" required> This chat is inside the consented scope</label>
 <button>Import</button></form></details>{% endif %}
 {% if imports %}<h2>Imported files</h2>
-<table><tr><th>Chat</th><th>Stored / in file</th><th>Date order</th><th>File SHA-256</th></tr>
-{% for i in imports %}<tr><td><a href="?chat={{ i.id }}">{{ i.chat_name }}</a></td><td>{{ i.kept }} / {{ i.found }}</td><td>{{ orders[i.date_order] }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>
+<table><tr><th>Chat</th><th>Stored / in file</th><th>Date order</th><th>Source SHA-256</th></tr>
+{% for i in imports %}<tr><td><a href="?chat={{ i.id }}">{{ i.chat_name }}</a></td><td>{{ i.kept }} / {{ i.found }}</td><td>{{ orders.get(i.date_order, "Linked device") }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>
 <h2>Messages</h2>
 <form method="get" class="search"><select name="chat" aria-label="Chat"><option value="0">All chats</option>
 {% for i in imports %}<option value="{{ i.id }}" {% if i.id == chat %}selected{% endif %}>{{ i.chat_name }}</option>{% endfor %}</select>
 <input name="q" value="{{ q }}" placeholder="Search text or sender" aria-label="Search"><button>Search</button></form>
 <p>{{ total }} message{{ "" if total == 1 else "s" }}</p>
 {% if altered %}<p class="error" role="alert">Some messages no longer match their hash. Investigate before relying on them.</p>{% endif %}
-<table><tr><th>ID</th><th>Time (as exported)</th><th>Sender</th><th>Message</th></tr>
+<table><tr><th>ID</th><th>Time</th><th>Sender</th><th>Message</th></tr>
 {% for m in rows %}<tr><td><code>MSG-{{ "%06d" % m.id }}</code></td><td>{{ m.sent_at }}</td><td>{{ m.sender or "(system)" }}</td>
 <td class="body">{{ m.body }}{% if m.kind != "text" %} <em>[{{ m.kind }}]</em>{% endif %}{% if m.id in altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}</td></tr>
 {% endfor %}</table>

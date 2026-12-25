@@ -9,3 +9,5 @@ button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:0;bord
 table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:9px;border-bottom:1px solid #d9e0e6;overflow-wrap:anywhere}
 .error{color:#8a1c1c;font-weight:600}.ok{color:#07594c;font-weight:600}code{overflow-wrap:anywhere}a{color:#0b6e5f}
 .body{white-space:pre-wrap}.search{display:flex;gap:8px;flex-wrap:wrap}summary{cursor:pointer;font-weight:600;padding:10px 0}
+
+.qr { background: #fff; display: block; margin: 1rem 0; }

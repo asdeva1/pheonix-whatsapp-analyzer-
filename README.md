@@ -5,7 +5,8 @@ it has been validated. Never commit evidence or the `data/` folder.
 
 ## Status
 Built: sign-in, cases, consent record, hash-chained audit log, "Export chat" import,
-conversation viewer and search. See `docs/PLAN.md`.
+conversation viewer and search, and linked-device (QR) acquisition for your own server
+(not yet tried with a real phone). See `docs/PLAN.md`.
 
 ## Importing a chat
 Record consent first, then open the case and choose Chats. Upload the `.txt` or `.zip` from
@@ -38,3 +39,7 @@ The session cookie is HTTPS-only, so use TLS (your own certificate or a reverse 
 - The audit chain shows edits, but a database administrator could rebuild it.
   Keep a copy of the latest hash elsewhere.
 - Back up the database. Consent forms are limited to 4 MB.
+
+## Device linking
+
+Runs only on your own server, not on Vercel. See [docs/SERVER.md](docs/SERVER.md).

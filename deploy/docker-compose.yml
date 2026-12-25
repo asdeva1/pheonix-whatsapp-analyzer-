@@ -1,0 +1,32 @@
+# Phoenix on one server you control. Run from this folder: docker compose up -d --build
+services:
+  phoenix:
+    build: ..
+    restart: unless-stopped
+    environment:
+      CONNECTOR_URL: http://connector:3001
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN:?set CONNECTOR_TOKEN in deploy/.env}
+      PHOENIX_TIMEZONE: ${PHOENIX_TIMEZONE:-Asia/Kolkata}
+    volumes: [phoenix-data:/data]
+    networks: [private]          # no way out to the internet
+  connector:
+    build: ../connector
+    restart: unless-stopped
+    environment:
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN:?set CONNECTOR_TOKEN in deploy/.env}
+    networks: [private, outbound]  # reaches WhatsApp; no published port
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:443:443"]
+    environment:
+      PHOENIX_HOST: ${PHOENIX_HOST:-localhost}
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+    networks: [private, front]
+networks:
+  private: {internal: true}
+  outbound: {}
+  front: {}
+volumes:
+  phoenix-data:
+  caddy-data:

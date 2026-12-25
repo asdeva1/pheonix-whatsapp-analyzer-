@@ -66,6 +66,9 @@ class Postgres:
     def execute(self, sql, params=()):
         return self.raw.execute(sql.replace("?", "%s"), params)
 
+    def commit(self):
+        self.raw.commit()
+
     def executemany(self, sql, rows):
         with self.raw.cursor() as cursor:
             cursor.executemany(sql.replace("?", "%s"), rows)

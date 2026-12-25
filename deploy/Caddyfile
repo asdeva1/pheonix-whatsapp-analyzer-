@@ -1,0 +1,4 @@
+{$PHOENIX_HOST} {
+	tls internal
+	reverse_proxy phoenix:8000
+}
