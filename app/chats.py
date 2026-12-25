@@ -77,7 +77,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, max_upload) -> 
     @routes.get("/cases/{case_id}/messages")
     def messages(request: Request, case_id: int, chat: int = 0, q: str = "", number: int = 1,
                  user=User, con=Db):
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         q = q.strip()[:200]
         audit.record(con, user["username"], "messages.searched" if q else "messages.viewed",
                      f"{case['case_ref']} {q}".strip())
@@ -88,7 +88,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, max_upload) -> 
                     chat_name: str = Form(), date_order: str = Form("auto"),
                     in_scope: str = Form(""), user=User, con=Db):
         check_csrf(user, csrf)
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         if not consent:
             raise HTTPException(409, "Record consent before importing chats")
 

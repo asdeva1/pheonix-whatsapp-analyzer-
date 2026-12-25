@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import ai, audit, chats, db, linked, security
+from . import ai, audit, chats, db, linked, report, security, users
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -38,6 +38,10 @@ HEADERS = {
 
 
 class NotSignedIn(Exception):
+    pass
+
+
+class MustChangePassword(Exception):
     pass
 
 
@@ -90,11 +94,18 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             session = security.load_session(con, request.cookies.get(COOKIE))
         if not session:
             raise NotSignedIn
+        if session["must_change"] and request.url.path not in ("/account", "/account/password", "/logout"):
+            raise MustChangePassword
         return session
 
     def check_csrf(user, sent: str):
         if not hmac.compare_digest(user["csrf"].encode(), sent.encode()):
             raise HTTPException(403, "Form expired. Reload the page.")
+
+    def admin_user(user=Depends(current_user)):
+        if user["role"] != "admin":
+            raise HTTPException(403, "Only an admin can do this")
+        return user
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -118,6 +129,10 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     def has_users(con) -> bool:
         return bool(con.execute("SELECT id FROM users LIMIT 1").fetchone())
+
+    @app.exception_handler(MustChangePassword)
+    async def to_account(request, exc):
+        return RedirectResponse("/account", 303)
 
     @app.get("/login")
     def login_form(request: Request):
@@ -153,7 +168,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
         db.lock(con)  # count concurrent guesses one at a time
         user = con.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-        locked = bool(user) and user["locked_until"] > time.time()
+        locked = bool(user) and (user["locked_until"] > time.time() or not user["active"])
         good = security.check_password(password, user["pw_hash"] if user else security.DUMMY_HASH)
         if not user or locked or not good:
             if user and not locked:
@@ -184,7 +199,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def cases(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
         rows = con.execute(
             "SELECT c.*, k.legal_basis FROM cases c LEFT JOIN consents k ON k.case_id = c.id "
-            "ORDER BY c.id DESC").fetchall()
+            "WHERE ? = 'admin' OR c.created_by = ? OR EXISTS (SELECT 1 FROM case_members m "
+            "WHERE m.case_id = c.id AND m.user_id = ?) ORDER BY c.id DESC",
+            (user["role"], user["username"], user["user_id"])).fetchall()
         return render(request, "cases.html", user, cases=rows)
 
     @app.get("/cases/new")
@@ -221,22 +238,34 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                 return RedirectResponse(f"/cases/{row['id']}", 303)
         return render(request, "new_case.html", user, 400, values=values, error=error)
 
-    def load_case(con, case_id: int):
+    def load_case(con, case_id: int, user):
+        """Every case page comes through here. A case the user may not see looks like no case."""
         case = con.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        if case and user["role"] != "admin" and case["created_by"] != user["username"]:
+            member = con.execute("SELECT 1 AS x FROM case_members WHERE case_id = ? AND user_id = ?",
+                                 (case_id, user["user_id"])).fetchone()
+            case = case if member else None
         if not case:
             raise HTTPException(404, "No such case")
         consent = con.execute("SELECT legal_basis, witness, file_sha256, recorded_by, recorded_at FROM consents WHERE case_id = ?", (case_id,)).fetchone()
         return case, consent
 
-    def case_page(request, user, case, consent, status=200, error=None):
+    def case_page(request, user, con, case, consent, status=200, error=None):
+        members, others = [], []
+        if user["role"] == "admin":
+            for row in con.execute(
+                    "SELECT u.username, m.case_id FROM users u LEFT JOIN case_members m "
+                    "ON m.user_id = u.id AND m.case_id = ? WHERE u.role = 'examiner' AND u.active = 1 "
+                    "ORDER BY u.username", (case["id"],)).fetchall():
+                (members if row["case_id"] else others).append(row["username"])
         return render(request, "case.html", user, status, case=case, consent=consent, error=error,
-                      bases=LEGAL_BASES, confirmations=CONFIRMATIONS)
+                      bases=LEGAL_BASES, confirmations=CONFIRMATIONS, members=members, others=others)
 
     @app.get("/cases/{case_id}")
     def show_case(request: Request, case_id: int, user=Depends(current_user), con=Depends(conn, scope="function")):
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         audit.record(con, user["username"], "case.viewed", case["case_ref"])
-        return case_page(request, user, case, consent)
+        return case_page(request, user, con, case, consent)
 
     @app.post("/cases/{case_id}/consent")
     def record_consent(request: Request, case_id: int, form_file: UploadFile,
@@ -244,7 +273,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                        confirm: list[str] = Form(default=[]),
                        user=Depends(current_user), con=Depends(conn, scope="function")):
         check_csrf(user, csrf)
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         if consent:
             raise HTTPException(409, "Consent is already recorded and cannot be replaced")
         content = form_file.file.read(MAX_UPLOAD + 1)
@@ -258,7 +287,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         elif not content.startswith(b"%PDF-") or len(content) > MAX_UPLOAD:
             error = "Attach the signed form as a PDF of 4 MB or less."
         if error:
-            return case_page(request, user, case, None, 400, error)
+            return case_page(request, user, con, case, None, 400, error)
         digest = hashlib.sha256(content).hexdigest()
         added = con.execute(
             "INSERT INTO consents (case_id, legal_basis, witness, file_data, file_sha256, recorded_by, "
@@ -270,8 +299,24 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         audit.record(con, user["username"], "consent.recorded", f"{case['case_ref']} sha256={digest}")
         return RedirectResponse(f"/cases/{case_id}", 303)
 
+    @app.post("/cases/{case_id}/members")
+    def assign(case_id: int, csrf: str = Form(), username: str = Form(), remove: str = Form(""),
+               user=Depends(admin_user), con=Depends(conn, scope="function")):
+        check_csrf(user, csrf)
+        case, _ = load_case(con, case_id, user)
+        member = con.execute("SELECT id FROM users WHERE username = ? AND role = 'examiner'", (username,)).fetchone()
+        if not member:
+            raise HTTPException(404, "No such examiner")
+        if remove:
+            con.execute("DELETE FROM case_members WHERE case_id = ? AND user_id = ?", (case_id, member["id"]))
+        else:
+            con.execute("INSERT INTO case_members VALUES (?,?) ON CONFLICT DO NOTHING", (case_id, member["id"]))
+        audit.record(con, user["username"], "case.unassigned" if remove else "case.assigned",
+                     f"{case['case_ref']} {username}")
+        return RedirectResponse(f"/cases/{case_id}", 303)
+
     @app.get("/audit")
-    def audit_page(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+    def audit_page(request: Request, user=Depends(admin_user), con=Depends(conn, scope="function")):
         rows = con.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT 200").fetchall()
         return render(request, "audit.html", user, rows=rows, intact=audit.verify(con))
 
@@ -279,6 +324,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
     app.include_router(linked.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                      load_case=load_case, render=render, connector=connector))
+    app.include_router(users.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
+                                    check_csrf=check_csrf, render=render))
+    app.include_router(report.router(conn=conn, current_user=current_user, load_case=load_case, render=render))
     app.include_router(ai.router(database=database, conn=conn, current_user=current_user,
                                  check_csrf=check_csrf, load_case=load_case, render=render,
                                  llm=llm, launch=launch or ai.in_background))

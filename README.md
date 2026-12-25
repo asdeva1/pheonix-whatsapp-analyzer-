@@ -9,6 +9,11 @@ conversation viewer and search, and linked-device (QR) acquisition for your own 
 and AI analysis with a local model
 (not yet tried with a real model). See `docs/PLAN.md`.
 
+## Users and reports
+The first account is the admin. Admins add examiners under **Users** and assign them to cases;
+examiners see only cases they created or were assigned. A temporary password must be changed at
+first sign-in. On a case, **Case report** gives a print-ready page: save it as PDF from the browser.
+
 ## Importing a chat
 Record consent first, then open the case and choose Chats. Upload the `.txt` or `.zip` from
 WhatsApp's Export chat (4 MB at most; export without media). Only messages inside the
@@ -35,7 +40,6 @@ Vercel is a public cloud host. Use it for synthetic data only, not real evidence
 The session cookie is HTTPS-only, so use TLS (your own certificate or a reverse proxy).
 
 ## Known limits
-- All signed-in users see all cases; there are no roles yet.
 - The application does not itself encrypt records or consent forms.
 - The audit chain shows edits, but a database administrator could rebuild it.
   Keep a copy of the latest hash elsewhere.

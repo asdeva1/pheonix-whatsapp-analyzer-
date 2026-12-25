@@ -13,3 +13,19 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;
 .qr { background: #fff; display: block; margin: 1rem 0; }
 
 textarea { width: 100%; box-sizing: border-box; font: inherit; }
+
+.brand small { display: block; font-size: 11px; opacity: .75; }
+footer { text-align: center; color: #5b6b7a; font-size: 12px; padding: 16px; }
+.report header { display: flex; justify-content: space-between; border-bottom: 3px solid #0b6e5f; padding-bottom: 8px; }
+.report code { font-size: 10px; }
+.sign { display: flex; gap: 48px; margin-top: 48px; }
+@media print {
+  nav, footer, .noprint { display: none; }
+  body { background: #fff; font-size: 11px; }
+  main { max-width: none; padding: 0; }
+  tr, h2, h3 { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
+.report th { white-space: nowrap; }
+.report td { overflow-wrap: break-word; }
+.report td code { overflow-wrap: anywhere; }

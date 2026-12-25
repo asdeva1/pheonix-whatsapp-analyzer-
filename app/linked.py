@@ -32,8 +32,8 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
                       available=connector is not None, session=session, unlinked=unlinked,
                       zone=zone_name)
 
-    def ready_case(con, case_id):
-        case, consent = load_case(con, case_id)
+    def ready_case(con, case_id, user):
+        case, consent = load_case(con, case_id, user)
         if not consent:
             raise HTTPException(409, "Record consent before linking a device")
         if not connector:
@@ -54,7 +54,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
 
     @routes.get("/cases/{case_id}/link")
     def show(request: Request, case_id: int, unlinked: str = "", user=User, con=Db):
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         session, error = None, None
         if connector and consent:
             try:
@@ -68,7 +68,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
     def start(request: Request, case_id: int, csrf: str = Form(), holder_scans: str = Form(""),
               user=User, con=Db):
         check_csrf(user, csrf)
-        case, consent = ready_case(con, case_id)
+        case, consent = ready_case(con, case_id, user)
         number = re.sub(r"\D", "", case["holder_number"]).lstrip("0")
         if holder_scans != "yes":
             return page(request, user, case, consent, 400, "Confirm the statement before linking.")
@@ -84,7 +84,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
 
     @routes.get("/cases/{case_id}/link/qr.svg")
     def qr(case_id: int, user=User, con=Db):
-        ready_case(con, case_id)
+        ready_case(con, case_id, user)
         try:
             image = connector.qr(case_id)
         except ConnectorError:
@@ -97,7 +97,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
     def collect(request: Request, case_id: int, csrf: str = Form(),
                 chats: list[str] = Form(default=[]), in_scope: str = Form(""), user=User, con=Db):
         check_csrf(user, csrf)
-        case, consent = ready_case(con, case_id)
+        case, consent = ready_case(con, case_id, user)
 
         def refuse(message, status=400):
             try:
@@ -151,7 +151,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
     @routes.post("/cases/{case_id}/link/cancel")
     def cancel(case_id: int, csrf: str = Form(), user=User, con=Db):
         check_csrf(user, csrf)
-        case, _ = ready_case(con, case_id)
+        case, _ = ready_case(con, case_id, user)
         return back(case_id, end_session(con, user, case))
 
     return routes

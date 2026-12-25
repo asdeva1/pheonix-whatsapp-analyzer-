@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS cases (
   organisation TEXT NOT NULL, holder_name TEXT NOT NULL, holder_number TEXT NOT NULL,
   scope_chats TEXT NOT NULL, scope_from TEXT NOT NULL, scope_to TEXT NOT NULL,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS case_members (
+  case_id INTEGER NOT NULL REFERENCES cases(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY (case_id, user_id));
 CREATE TABLE IF NOT EXISTS consents (
   case_id INTEGER PRIMARY KEY REFERENCES cases(id), legal_basis TEXT NOT NULL,
   witness TEXT NOT NULL, file_data {blob} NOT NULL, file_sha256 TEXT NOT NULL,
@@ -54,6 +57,14 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
   BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 """
+
+# Columns added after the first release, for databases that already exist.
+USER_COLUMNS = {
+    "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
+    "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0"}
+# Someone must be able to manage users: the oldest account, if nobody is admin yet.
+FIRST_ADMIN = ("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) "
+               "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')")
 
 POSTGRES_GUARDS = """
 CREATE OR REPLACE FUNCTION audit_readonly() RETURNS trigger LANGUAGE plpgsql AS
@@ -122,12 +133,28 @@ class Database:
                 lock(con)  # several instances can start at once
                 con.raw.execute(TABLES.format(
                     id="INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY", blob="BYTEA"))
-                con.raw.execute(POSTGRES_GUARDS)
+                # both statements below lock their table, so run them only when something is missing
+                if not con.execute("SELECT 1 AS x FROM pg_trigger WHERE tgname = 'audit_guard' "
+                                   "AND tgrelid = 'audit'::regclass").fetchone():
+                    con.raw.execute(POSTGRES_GUARDS)
+                have = {row["column_name"] for row in con.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'users'").fetchall()}
+                for name, kind in USER_COLUMNS.items():
+                    if name not in have:
+                        con.raw.execute(f"ALTER TABLE users ADD COLUMN {name} {kind}")
+                con.execute(FIRST_ADMIN)
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self.connect() as con:
             con.executescript(TABLES.format(id="INTEGER PRIMARY KEY", blob="BLOB"))
             con.executescript(SQLITE_GUARDS)
+            lock(con)
+            have = {row["name"] for row in con.execute("PRAGMA table_info(users)")}
+            for name, kind in USER_COLUMNS.items():
+                if name not in have:
+                    con.execute(f"ALTER TABLE users ADD COLUMN {name} {kind}")
+            con.execute(FIRST_ADMIN)
 
 
 def lock(con) -> None:

@@ -166,7 +166,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
 
     @routes.get("/cases/{case_id}/ai")
     def show(request: Request, case_id: int, run: int = 0, user=User, con=Db):
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         running = con.execute("SELECT id FROM ai_runs WHERE id = ? AND status = 'running'",
                               (run,)).fetchone()
         if not running:   # the page reloads itself while a run is in progress
@@ -177,7 +177,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
     def ask(request: Request, case_id: int, csrf: str = Form(), question: str = Form(""),
             preset: str = Form(""), chat: int = Form(0), user=User, con=Db):
         check_csrf(user, csrf)
-        case, consent = load_case(con, case_id)
+        case, consent = load_case(con, case_id, user)
         if not consent or not llm:
             raise HTTPException(409, "AI analysis needs recorded consent and a local model")
 
@@ -206,7 +206,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
     def review(case_id: int, finding_id: int, csrf: str = Form(), verdict: str = Form(),
                user=User, con=Db):
         check_csrf(user, csrf)
-        case, _ = load_case(con, case_id)
+        case, _ = load_case(con, case_id, user)
         row = con.execute("SELECT f.run_id FROM ai_findings f JOIN ai_runs r ON r.id = f.run_id "
                           "WHERE f.id = ? AND r.case_id = ?", (finding_id, case_id)).fetchone()
         if not row or verdict not in VERDICTS:

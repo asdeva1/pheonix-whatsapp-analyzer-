@@ -40,8 +40,8 @@ def load_session(con, token: str | None):
     if not token:
         return None
     row = con.execute(
-        "SELECT s.*, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
-        "WHERE token_hash = ?", (token_hash(token),)).fetchone()
+        "SELECT s.*, u.username, u.role, u.full_name, u.must_change FROM sessions s "
+        "JOIN users u ON u.id = s.user_id WHERE token_hash = ? AND u.active = 1", (token_hash(token),)).fetchone()
     if not row:
         return None
     if time.time() - row["last_seen"] > IDLE_SECONDS:

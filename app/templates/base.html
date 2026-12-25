@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Phoenix{% endblock %}</title><link rel="stylesheet" href="/static/style.css">{% block head %}{% endblock %}</head>
+<title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css">{% block head %}{% endblock %}</head>
 <body>
-{% if user %}<nav><strong>Phoenix</strong><a href="/">Cases</a><a href="/audit">Audit log</a>
+{% if user %}<nav><span class="brand"><strong>Phoenix</strong> <small>Smartclues Technologies</small></span><a href="/">Cases</a>{% if user.role == "admin" %}<a href="/users">Users</a><a href="/audit">Audit log</a>{% endif %}<a href="/account">My account</a>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Sign out {{ user.username }}</button></form></nav>{% endif %}
 <main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer>
 </body></html>

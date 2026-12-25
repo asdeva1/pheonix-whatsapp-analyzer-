@@ -11,4 +11,10 @@ Form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
 <label>Independent witness <input name="witness" required maxlength="200"></label>
 {% for key, text in confirmations.items() %}<label class="check"><input type="checkbox" name="confirm" value="{{ key }}" required> {{ text }}</label>{% endfor %}
 <label>Signed consent form (PDF) <input type="file" name="form_file" accept="application/pdf" required></label>
-<button>Record consent</button></form>{% endif %}{% endblock %}
+<button>Record consent</button></form>{% endif %}
+{% if consent %}<p><a href="/cases/{{ case.id }}/report">Case report (save as PDF)</a></p>{% endif %}
+{% if user.role == "admin" %}<h2>Assigned examiners</h2>
+{% for name in members %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="username" value="{{ name }}"><input type="hidden" name="remove" value="yes"><span>{{ name }}</span><button>Remove</button></form>
+{% else %}<p>None. You and the case creator can see this case.</p>{% endfor %}
+{% if others %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<select name="username" aria-label="Examiner">{% for name in others %}<option>{{ name }}</option>{% endfor %}</select><button>Assign</button></form>{% endif %}{% endif %}{% endblock %}

@@ -1,6 +1,7 @@
 """python -m app.cli list-users
 python -m app.cli create-user NAME
 python -m app.cli reset-password NAME
+python -m app.cli make-admin NAME
 Passwords are prompted for, never passed as arguments.
 
 Uses DATABASE_URL if set, otherwise the local database.
@@ -12,14 +13,18 @@ from . import audit, security
 from .db import Database
 
 
-def create_user(database: Database, username: str, password: str, actor: str = "cli") -> bool:
+def create_user(database: Database, username: str, password: str, actor: str = "cli",
+                role: str | None = None, full_name: str = "", must_change: bool = False) -> bool:
+    """role None: admin for the very first account, examiner after that."""
     if len(password) < security.MIN_PASSWORD:
         raise ValueError(f"password must be at least {security.MIN_PASSWORD} characters")
     database.init()
     with database.connect() as con:
+        role = role or ("examiner" if con.execute("SELECT id FROM users LIMIT 1").fetchone() else "admin")
         added = con.execute(
-            "INSERT INTO users (username, pw_hash) VALUES (?,?) ON CONFLICT DO NOTHING RETURNING id",
-            (username, security.hash_password(password))).fetchone()
+            "INSERT INTO users (username, pw_hash, role, full_name, must_change) VALUES (?,?,?,?,?) "
+            "ON CONFLICT DO NOTHING RETURNING id",
+            (username, security.hash_password(password), role, full_name, int(must_change))).fetchone()
         if added:
             audit.record(con, actor, "user.created", username)
     return bool(added)
@@ -47,6 +52,16 @@ def reset_password(database: Database, username: str, password: str) -> bool:
     return True
 
 
+def make_admin(database: Database, username: str) -> bool:
+    database.init()
+    with database.connect() as con:
+        changed = con.execute("UPDATE users SET role = 'admin', active = 1 WHERE username = ? RETURNING id",
+                              (username,)).fetchone()
+        if changed:
+            audit.record(con, "cli", "user.made_admin", username)
+    return bool(changed)
+
+
 def ask_password() -> str:
     first = getpass.getpass(f"New password ({security.MIN_PASSWORD}+ characters, not shown): ")
     if len(first) < security.MIN_PASSWORD:
@@ -60,6 +75,8 @@ def main(args: list[str]) -> None:
     database = Database.from_env()
     if args == ["list-users"]:
         print("\n".join(list_users(database)) or "No users yet")
+    elif len(args) == 2 and args[0] == "make-admin":
+        print("Done" if make_admin(database, args[1]) else "No such user")
     elif len(args) == 2 and args[0] == "create-user":
         made = create_user(database, args[1], ask_password())
         print("User created" if made else "That user already exists")
