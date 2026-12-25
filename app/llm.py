@@ -87,9 +87,15 @@ class Claude:
         self.key, self.name, self.url = key, model, "https://api.anthropic.com"
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, variable="CLAUDE_READ_MODEL", default="claude-haiku-5-5"):
+        """The model that reads the messages: the cheapest one, because that is where the volume is."""
         key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-        return cls(key, os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-6") if key else None
+        return cls(key, os.environ.get(variable) or default) if key else None
+
+    @classmethod
+    def writer_from_env(cls):
+        """The model that writes the report from confirmed findings, and the optional deeper reader."""
+        return cls.from_env("CLAUDE_MODEL", "claude-sonnet-5-6")
 
     def ask(self, system: str, user: str, schema: dict, attachments=()) -> dict:
         content = [{"type": "text", "text": user}]

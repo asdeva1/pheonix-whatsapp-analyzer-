@@ -10,13 +10,14 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, triggers
+from . import audit, cost, triggers
 from .chats import media_for, message_hash
 from .llm import LLMError
 
 PROMPT_VERSION = "2"
 CHUNK_BYTES = 6000
 MAX_FINDINGS_PER_PART = 30
+DEFAULT_LIMIT = 5000                # messages a Quick analysis reads at most, unless changed
 AROUND = 3                          # messages kept on each side of a related one in Quick mode
 MAX_FILES_PER_PART = 10
 MAX_PART_FILE_BYTES = 20 * 1024 * 1024
@@ -80,18 +81,27 @@ def chunks(rows, size=None) -> list[tuple[str, list[int]]]:
     return parts
 
 
-def related(rows, terms) -> list:
-    """Rows that contain a search term, with the messages around them from the same chat."""
+def related(rows, terms, limit=0) -> list:
+    """Rows that contain a search term, with the messages around them from the same chat.
+
+    With a limit, the messages that match the most terms are taken first.
+    """
     terms = [t.strip().lower() for t in terms if len(t.strip()) > 1]
-    keep = set()
+    hits = []
     by_chat = {}
     for index, row in enumerate(rows):
         by_chat.setdefault(row["import_id"], []).append(index)
     for indexes in by_chat.values():
         for at, index in enumerate(indexes):
             text = f"{rows[index]['sender']} {rows[index]['body']}".lower()
-            if any(term in text for term in terms):
-                keep.update(indexes[max(0, at - AROUND):at + AROUND + 1])
+            score = sum(term in text for term in set(terms))
+            if score:
+                hits.append((-score, index, indexes[max(0, at - AROUND):at + AROUND + 1]))
+    keep = set()
+    for _, _, window in sorted(hits):
+        extra = set(window) - keep
+        if not limit or len(keep) + len(extra) <= limit:
+            keep |= extra
     return [row for index, row in enumerate(rows) if index in keep]
 
 
@@ -153,31 +163,38 @@ def stopped(database, run_id: int) -> bool:
 
 def check_cloud(database, run) -> None:
     """Consent can be withdrawn while a run is in progress, so it is checked before each request."""
-    if run["engine"] == "claude":
+    if run["engine"].startswith("claude"):
         with database.connect() as con:
             if not cloud_allowed(con, run["case_id"]):
                 raise LLMError("Consent to send content to Anthropic was withdrawn. The run stopped.")
 
 
+def messages_of(con, case_id: int, chat: int) -> list:
+    where, params = "case_id = ?", [case_id]
+    if chat:
+        where += " AND import_id = ?"
+        params.append(chat)
+    return con.execute(f"SELECT * FROM messages WHERE {where} ORDER BY sent_at, import_id, seq",
+                       params).fetchall()
+
+
 def analyse(database, llm, run_id: int) -> None:
     with database.connect() as con:
         run = con.execute("SELECT * FROM ai_runs WHERE id = ?", (run_id,)).fetchone()
-        where, params = "case_id = ?", [run["case_id"]]
-        if run["chat"]:
-            where += " AND import_id = ?"
-            params.append(run["chat"])
-        rows = con.execute(f"SELECT * FROM messages WHERE {where} ORDER BY sent_at, import_id, seq",
-                           params).fetchall()
+        rows = messages_of(con, run["case_id"], run["chat"])
     total = len(rows)
     if stopped(database, run_id):
         return
     check_cloud(database, run)
+    matched = 0
     if run["mode"] == "quick":
-        rows = related(rows, search_terms(llm, run["question"]))
+        terms = json.loads(run["terms"]) if run["terms"] else search_terms(llm, run["question"])
+        matched = len(related(rows, terms))
+        rows = related(rows, terms, run["max_messages"])
     parts = chunks(rows, llm.chunk_bytes if hasattr(llm, "chunk_bytes") else None)
     with database.connect() as con:
-        con.execute("UPDATE ai_runs SET parts = ?, messages = ?, selected = ? WHERE id = ?",
-                    (len(parts), total, len(rows), run_id))
+        con.execute("UPDATE ai_runs SET parts = ?, messages = ?, selected = ?, matched = ? WHERE id = ?",
+                    (len(parts), total, len(rows), matched, run_id))
     failed, error, digest, seen = 0, "", hashlib.sha256(), set()
     for number, (text, ids) in enumerate(parts, 1):
         if stopped(database, run_id):
@@ -246,11 +263,14 @@ def cloud_allowed(con, case_id: int):
     return con.execute("SELECT * FROM cloud_consents WHERE case_id = ?", (case_id,)).fetchone()
 
 
-def router(*, database, conn, current_user, check_csrf, load_case, render, llm, claude, launch) -> APIRouter:
+def router(*, database, conn, current_user, check_csrf, load_case, render, llm, claude, writer,
+           launch) -> APIRouter:
     routes = APIRouter()
     Db = Depends(conn, scope="function")
     User = Depends(current_user)
-    engines = {name: model for name, model in (("local", llm), ("claude", claude)) if model}
+    deep = writer if writer and claude and writer.name != claude.name else None
+    engines = {name: model for name, model in (("local", llm), ("claude", claude), ("claude_deep", deep))
+               if model}
     if engines:   # one server process: anything still marked running was cut off by a restart
         with database.connect() as con:
             con.execute("UPDATE ai_runs SET status = 'interrupted' WHERE status = 'running'")
@@ -353,12 +373,14 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
     @routes.post("/cases/{case_id}/ai")
     def ask(request: Request, case_id: int, csrf: str = Form(), question: str = Form(""),
             preset: str = Form(""), chat: int = Form(0), engine: str = Form(""),
-            mode: str = Form("full"), user=User, con=Db):
+            mode: str = Form("full"), confirm: str = Form(""), terms: str = Form(""),
+            limit: int = Form(DEFAULT_LIMIT), user=User, con=Db):
         check_csrf(user, csrf)
         case, consent = load_case(con, case_id, user)
         cloud = cloud_allowed(con, case_id)
         engine = engine or ("local" if llm else "claude")
-        if not consent or engine not in engines or (engine == "claude" and not cloud):
+        paid = engine.startswith("claude")
+        if not consent or engine not in engines or (paid and not cloud):
             raise HTTPException(409, "AI analysis needs recorded consent and an available engine. "
                                      "Claude also needs consent to send content off this server.")
         model = engines[engine]
@@ -376,10 +398,38 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             return refuse("There are no messages to analyse.")
         if con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone():
             return refuse("Another analysis is running. Wait for it to finish.")
+        try:
+            words = [str(w)[:60] for w in json.loads(terms)][:80] if terms else []
+        except (ValueError, TypeError):
+            return refuse("Ask again: the search words could not be read.")
+        limit = max(0, limit)
+        if paid and confirm != "yes":   # nothing is read until the examiner has seen the cost
+            rows = messages_of(con, case_id, chat)
+            total, matched = len(rows), 0
+            if mode == "quick":
+                try:
+                    words = search_terms(model, text)
+                except LLMError as problem:
+                    return refuse(str(problem))
+                matched = len(related(rows, words))
+                rows = related(rows, words, limit)
+            parts = chunks(rows, getattr(model, "chunk_bytes", None))
+            files = 0
+            if getattr(model, "vision", False):
+                chosen_ids = {row["id"] for row in rows}
+                files = sum(m["message_id"] in chosen_ids for m in con.execute(
+                    "SELECT message_id FROM media WHERE case_id = ? AND sha256 <> ''", (case_id,)).fetchall())
+            usd = cost.estimate(model.name, sum(len(p.encode()) for p, _ in parts), len(parts), files)
+            audit.record(con, user["username"], "ai.estimated", f"{case['case_ref']} {engine} {mode}")
+            return render(request, "confirm.html", user, case=case, question=text, chat=chat, engine=engine,
+                          mode=mode, limit=limit, terms=json.dumps(words, ensure_ascii=False), model=model.name,
+                          total=total, matched=matched, selected=len(rows), files=files, cost=cost.shown(usd))
         run_id = con.execute(
             "INSERT INTO ai_runs (case_id, chat, question, model, prompt_version, status, created_by, "
-            "created_at, engine, mode) VALUES (?,?,?,?,?,'running',?,?,?,?) RETURNING id",
-            (case_id, chat, text, model.name, PROMPT_VERSION, user["username"], audit.now(), engine, mode)
+            "created_at, engine, mode, terms, max_messages) VALUES (?,?,?,?,?,'running',?,?,?,?,?,?) "
+            "RETURNING id",
+            (case_id, chat, text, model.name, PROMPT_VERSION, user["username"], audit.now(), engine, mode,
+             json.dumps(words, ensure_ascii=False) if words else "", limit)
         ).fetchall()[0]["id"]
         audit.record(con, user["username"], "ai.asked",
                      f"{case['case_ref']} run={run_id} engine={engine} mode={mode} {text}")

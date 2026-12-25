@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% set step = "ask" %}
+{% block body %}<h1>Check the cost, then start</h1>
+<p class="muted">{{ question }}</p>
+<div class="stats"><div>Estimated cost<b>{{ cost }}</b>US dollars, {{ model }}</div>
+<div>Messages to be read<b>{{ selected }}</b>of {{ total }}</div>
+{% if files %}<div>Photos and PDFs<b>{{ files }}</b>sent with them</div>{% endif %}</div>
+{% if mode == "quick" and matched > selected %}<p class="warnbox">{{ matched }} messages matched. The limit of {{ limit }} keeps the closest matches and leaves the rest unread.</p>{% endif %}
+{% if mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed.</p>{% endif %}
+<p class="muted">This is an estimate. Anthropic bills what is actually used.</p>
+{% if selected %}<form method="post" action="/cases/{{ case.id }}/ai"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% for name, value in [("question", question), ("chat", chat), ("engine", engine), ("mode", mode), ("limit", limit), ("terms", terms if mode == "quick" else ""), ("confirm", "yes")] %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+<button>Start analysis</button> <a class="button quiet" href="/cases/{{ case.id }}/ai">Change the question</a></form>
+{% else %}<p class="error">No messages matched.</p><p><a class="button" href="/cases/{{ case.id }}/ai">Change the question or choose Full mode</a></p>{% endif %}
+{% endblock %}

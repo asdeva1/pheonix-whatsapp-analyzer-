@@ -53,7 +53,9 @@ set `AI_MODEL` in `deploy/.env` to change it.
 ## Using Claude (optional)
 
 Claude is Anthropic's hosted model. It also looks at copied photos and PDFs. It cannot listen to
-voice notes. What you analyse with it **leaves your server**, and it is charged to your API account.
+voice notes. Claude Haiku 5.5 reads the messages (low cost) and Claude Sonnet 5.6 writes the report analysis;
+change them with `CLAUDE_READ_MODEL` and `CLAUDE_MODEL` in `deploy/.env`. Phoenix shows an estimated cost
+before anything is read. What you analyse with it **leaves your server**, and it is charged to your API account.
 Its accuracy on your data has not been tested: check findings against the messages.
 
 1. Create an API key at https://console.anthropic.com and set a spend limit there.

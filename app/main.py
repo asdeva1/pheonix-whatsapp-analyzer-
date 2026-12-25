@@ -71,11 +71,12 @@ def setup_app(message: str) -> FastAPI:
 
 
 def create_app(database: Database | None = None, connector=None, llm=None, launch=None,
-               desktop=False, claude=None) -> FastAPI:
+               desktop=False, claude=None, writer=None) -> FastAPI:
     """desktop: one PC, local address only, first account created in the browser."""
     database = database or Database.from_env()
     connector = connector or Connector.from_env()
     llm = llm or Ollama.from_env()
+    writer = writer or claude or Claude.writer_from_env()
     claude = claude or Claude.from_env()
     database.init()
     create_first_user(database)
@@ -379,8 +380,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                                      connector=connector, launch=launch or ai.in_background))
     app.include_router(users.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
                                     check_csrf=check_csrf, render=render))
-    app.include_router(report.router(conn=conn, current_user=current_user, load_case=load_case, render=render))
+    app.include_router(report.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
+                                     load_case=load_case, render=render, llm=llm, writer=writer))
     app.include_router(ai.router(database=database, conn=conn, current_user=current_user,
                                  check_csrf=check_csrf, load_case=load_case, render=render,
-                                 llm=llm, claude=claude, launch=launch or ai.in_background))
+                                 llm=llm, claude=claude, writer=writer, launch=launch or ai.in_background))
     return app

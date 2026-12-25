@@ -1,30 +1,45 @@
 {% extends "base.html" %}{% import "_media.html" as files %}{% set step = "report" %}{% block title %}{{ case.case_ref }} report{% endblock %}{% block head %}<script src="/static/print.js" defer></script>{% endblock %}
-{% block body %}<p class="noprint"><button id="print">Save as PDF / Print</button> <a href="/cases/{{ case.id }}">Back to case</a></p>
+{% macro refs(ids) %}{% for i in ids %}MSG-{{ "%06d"|format(i) }}{{ ", " if not loop.last }}{% endfor %}{% endmacro %}
+{% block body %}<div class="noprint"><p><button id="print">Save as PDF / Print</button> <a href="/cases/{{ case.id }}">Back to case</a>
+· {% if annex %}<a href="?run={{ run.id if run else 0 }}">Leave out the full chat list</a>{% else %}<a href="?run={{ run.id if run else 0 }}&amp;annex=1">Add the full chat list as an annex</a>{% endif %}</p>
+{% if choices|length > 1 %}<p>Report on: {% for r in choices %}<a class="chip button quiet" href="?run={{ r.id }}">{{ r.question }}</a> {% endfor %}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if stale %}<p class="warnbox">The confirmed findings changed after the analysis was written, so it was removed. Write it again.</p>{% endif %}
+{% if findings and writer %}<form method="post" action="/cases/{{ case.id }}/report"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="run" value="{{ run.id }}">
+<button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span></form>{% endif %}</div>
 <article class="report">
 <header><strong>Smartclues Technologies LLP</strong><span>Confidential</span></header>
 <h1>WhatsApp examination report: {{ case.case_ref }}</h1>
 <p>Prepared by {{ preparer }} · {{ generated }} (UTC)</p>
-<h2>1. Case</h2>
+<h2>Question examined</h2>
+<p>{% if run %}{{ run.question }}{% else %}No question has been analysed.{% endif %}</p>
 <table><tr><th>Matter</th><td>{{ case.matter }}</td></tr><tr><th>Organisation</th><td>{{ case.organisation }}</td></tr>
 <tr><th>Account holder</th><td>{{ case.holder_name }}, {{ case.holder_number }}</td></tr>
 <tr><th>Scope</th><td>{{ case.scope_chats }}, {{ case.scope_from }} to {{ case.scope_to }}</td></tr></table>
-<h2>2. Authorisation and consent</h2>
-<p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>Signed form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
-<h2>3. Acquisition</h2>
-{% if imports %}<table><tr><th>Chat</th><th>Source</th><th>Messages kept</th><th>By, at (UTC)</th><th>SHA-256</th></tr>
-{% for i in imports %}<tr><td>{{ i.chat_name }}</td><td>{{ i.file_name }}</td><td>{{ i.kept }} of {{ i.found }}</td><td>{{ i.imported_by }}, {{ i.imported_at }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>
-{% else %}<p>No chats have been acquired.</p>{% endif %}
-<h2>4. Findings confirmed by an examiner</h2>
-{% for f in findings %}<section><h3>{{ loop.index }}. {{ f.finding }}</h3><p>Confirmed by {{ f.reviewed_by }} at {{ f.reviewed_at }} (UTC), from analysis run {{ f.run_id }}.</p>
-<table><tr><th>Message</th><th>Time</th><th>Sender</th><th>Text</th><th>SHA-256</th></tr>
-{% for m in f.cited %}<tr><td>MSG-{{ "%06d"|format(m.id) }}</td><td>{{ m.sent_at }}</td><td>{{ m.sender }}</td><td class="body">{{ m.body }}{% if m.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}{% if m.id in f.files %}{{ files.show(case.id, m, f.files) }}{% if f.files[m.id].sha256 %}<br>File SHA-256: <code>{{ f.files[m.id].sha256 }}</code>{% endif %}{% endif %}</td><td><code>{{ m.sha256 }}</code></td></tr>{% endfor %}</table></section>
+{% if analysis %}<h2>Summary</h2><p class="body">{{ analysis.summary }}</p>
+<p class="muted">This summary and the analysis below were drafted by AI ({{ analysis.model }}) from the confirmed findings, at the request of {{ analysis.by }}, {{ analysis.at }} (UTC). The examiner must check them against the messages before signing.</p>{% endif %}
+<h2>Findings confirmed by an examiner</h2>
+{% for f in findings %}{% set extra = analysis.findings.get(loop.index|string) if analysis else none %}<section><h3>{{ loop.index }}. {{ f.finding }}</h3>
+{% if extra %}<p>{{ extra.why }} <strong>Support: {{ extra.support }}.</strong></p>{% endif %}
+<p class="muted">Confirmed by {{ f.reviewed_by }} at {{ f.reviewed_at }} (UTC).</p>
+<table><tr><th>Message</th><th>Chat, time, sender</th><th>Text</th><th>SHA-256</th></tr>
+{% for m in f.cited %}<tr><td>MSG-{{ "%06d"|format(m.id) }}</td><td>{{ m.chat_name }}<br>{{ m.sent_at }}<br>{{ m.sender }}</td><td class="body">{{ m.body }}{% if analysis and analysis.translations.get(m.id|string) %}<br><em>AI translation: {{ analysis.translations[m.id|string] }}</em>{% endif %}{% if m.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}{% if m.id in f.files %}{{ files.show(case.id, m, f.files) }}{% if f.files[m.id].sha256 %}<br>File SHA-256: <code>{{ f.files[m.id].sha256 }}</code>{% endif %}{% endif %}</td><td><code>{{ m.sha256 }}</code></td></tr>{% endfor %}</table></section>
 {% else %}<p>No findings have been confirmed.</p>{% endfor %}
 <p>Not included: {{ rejected }} rejected, {{ unreviewed }} not reviewed.</p>
-<h2>5. AI assistance</h2>
-{% if runs %}<table><tr><th>Run</th><th>Question</th><th>Model, prompt</th><th>Coverage</th></tr>
-{% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.question }}</td><td>{{ r.model }}{% if r.engine == "claude" %} (Anthropic cloud){% endif %}, v{{ r.prompt_version }}</td><td>{{ r.status }}, {{ r.done - r.failed }} of {{ r.parts }} parts analysed; {{ r.mode }} mode, {{ r.selected or r.messages }} of {{ r.messages }} messages</td></tr>{% endfor %}</table>
-{% else %}<p>No AI analysis was used.</p>{% endif %}
-<h2>6. Integrity and limitations</h2>
+{% if analysis %}
+{% if analysis.people %}<h2>People involved</h2><table><tr><th>Person</th><th>Role in these messages</th><th>Messages cited</th></tr>{% for p in analysis.people %}<tr><td>{{ p.name }}</td><td>{{ p.role }}</td><td>{{ p.count }}</td></tr>{% endfor %}</table>{% endif %}
+{% if analysis.timeline %}<h2>Timeline</h2><table><tr><th>When</th><th>Event</th><th>Evidence</th></tr>{% for e in analysis.timeline %}<tr><td>{{ e.when }}</td><td>{{ e.event }}</td><td>{{ refs(e.messages) }}</td></tr>{% endfor %}</table>{% endif %}
+{% if analysis.money %}<h2>Money mentioned</h2><table><tr><th>Amount</th><th>From</th><th>To</th><th>When</th><th>Evidence</th></tr>{% for e in analysis.money %}<tr><td>{{ e.amount }}</td><td>{{ e["from"] }}</td><td>{{ e.to }}</td><td>{{ e.when }}</td><td>{{ refs(e.messages) }}</td></tr>{% endfor %}</table>{% endif %}
+<h2>Other explanations and gaps</h2><ul>{% for v in analysis.other_explanations + analysis.gaps %}<li>{{ v }}</li>{% else %}<li>None noted.</li>{% endfor %}</ul>
+{% endif %}
+<h2>Authorisation and consent</h2>
+<p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>Signed form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
+<h2>{{ "Annex: all acquired chats" if annex else "Acquisition" }}</h2>
+<p>{{ totals.chats }} chat{{ "" if totals.chats == 1 else "s" }} acquired, {{ totals.messages }} messages. Manifest SHA-256: <code>{{ totals.sha256 }}</code>{% if not annex %}<br>Only chats that hold cited evidence are listed below.{% endif %}</p>
+{% if imports %}<table><tr><th>Chat</th><th>Source</th><th>Messages kept</th><th>By, at (UTC)</th><th>SHA-256</th></tr>
+{% for i in imports %}<tr><td>{{ i.chat_name }}</td><td>{{ i.file_name }}</td><td>{{ i.kept }} of {{ i.found }}</td><td>{{ i.imported_by }}, {{ i.imported_at }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>{% endif %}
+<h2>Method, integrity and limitations</h2>
+{% if run %}<p>{{ run.model }}{% if run.engine.startswith("claude") %} (Anthropic cloud){% endif %}, prompt v{{ run.prompt_version }}, {{ run.mode }} mode: {{ run.selected or run.messages }} of {{ run.messages }} messages read{% if run.matched > run.selected %} ({{ run.matched }} matched the search; the limit left some out){% endif %}; {{ run.done - run.failed }} of {{ run.parts }} parts analysed; {{ run.status }}.</p>{% endif %}
 <p>Audit log chain: {{ "intact" if intact else "BROKEN" }}. Latest entry {{ head.seq }}: <code>{{ head.hash }}</code><br>
 Report reference (SHA-256): <code>{{ reference }}</code></p>
 <ul><li>A language model can miss relevant messages and can be wrong. Only findings an examiner confirmed are listed.</li>

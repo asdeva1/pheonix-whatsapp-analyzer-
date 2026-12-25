@@ -15,7 +15,7 @@
 <form method="post" action="/cases/{{ case.id }}/ai/runs/{{ current.id }}/stop"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop</button></form>
 {% elif current %}
 <div class="bar"><h1>{{ current.question }}</h1><a class="button quiet" href="/cases/{{ case.id }}/ai">Ask a follow-up question</a></div>
-<p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine == "claude" else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
+<p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine.startswith("claude") else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.matched > current.selected %} ({{ current.matched }} matched; the limit left some out){% endif %}{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
 {% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
 {% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
 {% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
@@ -43,10 +43,12 @@
 <form method="post" action="/cases/{{ case.id }}/ai" class="ask"><input type="hidden" name="csrf" value="{{ user.csrf }}">
 <textarea id="question" name="question" rows="4" maxlength="1000" required aria-label="Your question" placeholder="For example: who discussed commission payments, and when?"></textarea>
 <div class="row"><label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
-<label>AI <select name="engine">{% for name in usable %}<option value="{{ name }}">{{ "Claude (Anthropic)" if name == "claude" else "Local model" }}: {{ engines[name].name }}</option>{% endfor %}</select></label>
+<label>AI <select name="engine">{% for name in usable %}<option value="{{ name }}">{{ {"claude": "Claude, low cost", "claude_deep": "Claude, deeper and dearer"}.get(name, "Local model") }}: {{ engines[name].name }}</option>{% endfor %}</select></label>
 <label>Reading <select name="mode"><option value="quick">Quick: related messages</option><option value="full">Full: every message (slower)</option></select></label>
+<label>Quick reads at most <input type="number" name="limit" value="5000" min="0" step="500"></label>
 <button {% if not usable %}disabled{% endif %}>Analyse →</button></div></form>
 <div class="chips">{% for key, preset in presets.items() %}<button type="button" class="chip" data-question="{{ preset[1] }}">{{ preset[0] }}</button>{% endfor %}</div>
+<p class="muted">With Claude you see the estimated cost before anything is read. A limit of 0 means no limit.</p>
 {% if "claude" in engines %}{% if cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
 <p class="muted">AI can miss things and get things wrong. Check each finding against its messages.</p>
 {% if runs %}<h2>Earlier questions</h2>{% for r in runs %}<a class="finding" href="?run={{ r.id }}"><span>Run {{ r.id }}: {{ r.question }}</span><span class="muted">{{ r.status }}</span></a>{% endfor %}{% endif %}

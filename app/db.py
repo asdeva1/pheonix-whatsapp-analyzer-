@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS ai_findings (
   id {id}, run_id INTEGER NOT NULL REFERENCES ai_runs(id), finding TEXT NOT NULL,
   message_ids TEXT NOT NULL, verdict TEXT NOT NULL DEFAULT '', reviewed_by TEXT NOT NULL DEFAULT '',
   reviewed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS ai_reports (
+  run_id INTEGER PRIMARY KEY REFERENCES ai_runs(id), body TEXT NOT NULL, model TEXT NOT NULL,
+  findings_sha TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS media (
   message_id INTEGER PRIMARY KEY REFERENCES messages(id), case_id INTEGER NOT NULL REFERENCES cases(id),
   name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, data {blob});
@@ -81,7 +84,8 @@ NEW_COLUMNS = {
     "ai_runs": {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
         "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",
-        "media_skipped": "INTEGER NOT NULL DEFAULT 0"}}
+        "media_skipped": "INTEGER NOT NULL DEFAULT 0", "terms": "TEXT NOT NULL DEFAULT ''",
+        "max_messages": "INTEGER NOT NULL DEFAULT 0", "matched": "INTEGER NOT NULL DEFAULT 0"}}
 # Someone must be able to manage users: the oldest account, if nobody is admin yet.
 FIRST_ADMIN = ("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) "
                "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')")

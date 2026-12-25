@@ -165,7 +165,7 @@ def test_claude_is_used_only_after_cloud_consent(database):  # noqa: F811
     assert cloud.prompts == []
     assert c.post(url + "/cloud", data={"csrf": csrf(c)}).status_code == 400
     c.post(url + "/cloud", data={"csrf": csrf(c), "confirm": "yes"})
-    assert ask(c, url, engine="claude").status_code == 303
+    assert ask(c, url, engine="claude", confirm="yes").status_code == 303
     assert [a[1:] for a in cloud.attachments] == [("image/jpeg", PHOTO)]
     assert "cloud_ai.allowed" in c.get("/audit").text
     c.post(url + "/cloud", data={"csrf": csrf(c), "withdraw": "yes"})
@@ -198,7 +198,7 @@ def test_claude_client_sends_images_and_reads_json(monkeypatch):
     headers, body = seen[0]
     headers = {k.lower(): v for k, v in headers.items()}
     assert headers["x-api-key"] == "synthetic-key" and headers["anthropic-version"]
-    assert body["model"] == "claude-sonnet-5-6"
+    assert body["model"] == "claude-haiku-5-5"
     assert [b["type"] for b in body["messages"][0]["content"]] == ["text", "text", "image"]
     sent = body["output_config"]["format"]["schema"]
     assert sent["additionalProperties"] is False
@@ -218,7 +218,7 @@ def test_withdrawing_consent_stops_a_claude_run_before_it_sends(database):  # no
     c.database = database
     url = acquire(c, exclude="Family")
     c.post(url + "/cloud", data={"csrf": csrf(c), "confirm": "yes"})
-    assert ask(c, url, engine="claude").status_code == 303
+    assert ask(c, url, engine="claude", confirm="yes").status_code == 303
     c.post(url + "/cloud", data={"csrf": csrf(c), "withdraw": "yes"})
     jobs[-1]()   # the question; jobs[0] is the file copy
     assert cloud.prompts == []
