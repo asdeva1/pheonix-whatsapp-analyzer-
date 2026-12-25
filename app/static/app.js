@@ -38,3 +38,37 @@ if (strip) poll(strip.dataset.strip, p => {
     ? `Copying files: ${p.percent}% (${p.done} of ${p.total})` : 'File copying is paused'
   strip.querySelector('progress').value = p.percent
 })
+
+// Live analysis status: the same panel and strip for a running question.
+const readText = p => p.parts
+  ? `Part ${p.done} of ${p.parts} read · ${p.minutes ? `about ${p.minutes} min left` : 'estimating time…'}`
+  : 'Picking out the messages to read…'
+const analysis = document.querySelector('[data-analysis]')
+if (analysis) poll(analysis.dataset.analysis, p => {
+  if (p.state !== 'running' || String(p.run) !== analysis.dataset.run) { location.reload(); return false }
+  for (const name of ['percent', 'selected', 'findings']) {
+    analysis.querySelector(`[data-a="${name}"]`).textContent = p[name].toLocaleString('en-IN')
+  }
+  const bar = analysis.querySelector('[data-a="bar"]')
+  if (p.parts) { bar.max = p.parts; bar.value = p.done }
+  analysis.querySelector('[data-a="text"]').textContent = readText(p)
+})
+const analysisStrip = document.querySelector('[data-analysis-strip]')
+if (analysisStrip) {
+  let seen = false   // say "finished" only if it was running while this screen was open
+  poll(analysisStrip.dataset.analysisStrip, p => {
+    const running = p.state === 'running'
+    analysisStrip.hidden = !running && !seen
+    if (!running) {
+      if (seen) {
+        analysisStrip.querySelector('span').textContent = p.state === 'done' ? 'Analysis finished' : 'Analysis did not finish'
+        analysisStrip.querySelector('progress').value = p.percent
+        analysisStrip.href += `?run=${p.run}`
+      }
+      return false
+    }
+    seen = true
+    analysisStrip.querySelector('span').textContent = `Analysing: ${p.percent}% · ${readText(p)}`
+    analysisStrip.querySelector('progress').value = p.percent
+  })
+}

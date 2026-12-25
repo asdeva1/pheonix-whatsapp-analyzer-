@@ -1,16 +1,15 @@
 {% extends "base.html" %}{% import "_media.html" as files %}
 {% set step = "review" if current and current.status != "running" else "ask" %}
-{% block head %}{% if current and current.status == "running" %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block head %}{% if current and current.status == "running" %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
 {% block body %}
 {% if not available %}<h1>Ask</h1><p>AI analysis is not available on this server. It needs a local model on this server or an Anthropic API key.</p>
 {% elif not consent %}<h1>Ask</h1><p class="error">Record consent first.</p>
 {% elif current and current.status == "running" %}
-<div class="card"><span class="muted">Your question</span><b>{{ current.question }}</b></div>
 <h1>Analysing {{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }}</h1>
-{% if current.parts %}<progress max="{{ current.parts }}" value="{{ current.done }}"></progress>{% else %}<progress></progress>{% endif %}
+{% if current.id == analysis.run %}{% include "_analysis.html" %}{% endif %}
 <ul class="steps"><li>✓ Watch triggers checked in {{ counts.messages }} messages <b>{{ counts.flags }} flagged</b></li>
 <li>{% if current.parts %}✓ Messages to read <b>{{ current.selected }}</b>{% else %}● Picking out the messages to read{% endif %}</li>
-<li>● AI reading and writing findings <b>part {{ current.done }} of {{ current.parts }}</b></li></ul>
+<li>● AI reading and writing findings</li></ul>
 {% if current.mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed. Full mode reads every message.</p>{% endif %}
 <p class="muted">You can leave this screen. It keeps running.</p>
 <form method="post" action="/cases/{{ case.id }}/ai/runs/{{ current.id }}/stop"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop</button></form>
@@ -38,6 +37,7 @@
 {% if counts.messages %}<p class="done">{{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }} · {{ counts.messages }} message{{ "" if counts.messages == 1 else "s" }} · {{ counts.media }} file{{ "" if counts.media == 1 else "s" }} copied · {{ counts.flags }} flagged by watch triggers · <a href="/cases/{{ case.id }}/messages">View or search all messages</a></p>
 {% else %}<p class="warnbox">No chats yet. <a href="/cases/{{ case.id }}/link">Link the phone</a> or <a href="/cases/{{ case.id }}/messages">import an export</a>.</p>{% endif %}
 <div class="askgrid"><div>
+{% if running_run %}{% include "_analysis.html" %}<p><a class="button" href="?run={{ running_run.id }}">Open this analysis</a></p>{% endif %}
 <h1>What do you want to find?</h1>
 <p class="muted">Ask in English, తెలుగు or हिन्दी. Telugu typed in English letters is fine.</p>
 <form method="post" action="/cases/{{ case.id }}/ai" class="ask"><input type="hidden" name="csrf" value="{{ user.csrf }}">

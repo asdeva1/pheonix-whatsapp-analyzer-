@@ -1,0 +1,11 @@
+<div data-analysis="/cases/{{ case.id }}/ai/progress" data-run="{{ analysis.run }}">
+<section class="hero">
+<div class="bar"><p>Analysis running: <b>{{ running_run.question }}</b></p><span class="pill running">● Live</span></div>
+<p class="percent"><b data-a="percent">{{ analysis.percent }}</b>%</p>
+{% if analysis.parts %}<progress data-a="bar" max="{{ analysis.parts }}" value="{{ analysis.done }}">{{ analysis.percent }}%</progress>{% else %}<progress data-a="bar"></progress>{% endif %}
+<p data-a="text">{% if analysis.parts %}Part {{ analysis.done }} of {{ analysis.parts }} read · {{ "about %d min left"|format(analysis.minutes) if analysis.minutes else "estimating time…" }}{% else %}Picking out the messages to read…{% endif %}</p>
+</section>
+<div class="stats">
+<div><b data-a="selected">{{ analysis.selected }}</b>messages to read</div>
+<div><b data-a="findings">{{ analysis.findings }}</b>findings so far</div></div>
+</div>

@@ -177,3 +177,40 @@ def test_real_client_and_background_worker(database, monkeypatch):  # noqa: F811
     server.shutdown()
     assert "Quotation</strong>" in page
     assert seen[0]["model"] == "qwen2.5:7b" and seen[0]["format"] == ai.SCHEMA
+
+
+def queued(database, model):  # noqa: F811
+    """A client whose analyses wait until the test runs them."""
+    create_user(database, "examiner", PASSWORD)
+    jobs = []
+    c = TestClient(create_app(database, llm=model, launch=jobs.append), base_url="https://testserver")
+    c.database = database
+    return c, jobs
+
+
+def test_progress_of_a_running_analysis(database, model):  # noqa: F811
+    c, jobs = queued(database, model)
+    url = loaded(c)
+    assert c.get(url + "/ai/progress").json() == {"state": "none"}
+    run = ask(c, url).headers["location"].split("run=")[1]
+    reply = c.get(url + "/ai/progress").json()
+    assert reply["state"] == "running" and reply["run"] == int(run)
+    assert (reply["percent"], reply["done"], reply["parts"], reply["minutes"]) == (0, 0, 0, None)
+    with database.connect() as con:
+        con.execute("UPDATE ai_runs SET parts = 8, done = 2, created_at = '2000-01-01T00:00:00Z'")
+    reply = c.get(url + "/ai/progress").json()
+    assert reply["percent"] == 25 and reply["minutes"] > 0
+    jobs[0]()
+    assert c.get(url + "/ai/progress").json()["state"] == "done"
+
+
+def test_the_ask_screen_shows_the_analysis_that_is_running(database, model):  # noqa: F811
+    c, jobs = queued(database, model)
+    url = loaded(c)
+    run = ask(c, url).headers["location"].split("run=")[1]
+    for page in (c.get(url + "/ai").text, ask(c, url).text):
+        assert "data-analysis=" in page and f'href="?run={run}"' in page and "<progress" in page
+    assert "data-analysis=" in c.get(f"{url}/ai?run={run}").text
+    assert f'data-analysis-strip="{url}/ai/progress"' in c.get(url).text, "other case screens have a status strip"
+    jobs[0]()
+    assert "data-analysis=" not in c.get(url + "/ai").text

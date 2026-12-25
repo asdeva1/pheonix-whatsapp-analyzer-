@@ -2,8 +2,10 @@
 messages from that part are kept, and an examiner confirms or rejects each one."""
 import hashlib
 import json
+import math
 import re
 import threading
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -227,6 +229,19 @@ def in_background(job) -> None:
     threading.Thread(target=job, daemon=True).start()
 
 
+def progress_of(con, run) -> dict:
+    """What the status bar shows for one run. The time left is an estimate from the parts read so far."""
+    parts, done = run["parts"], run["done"]
+    minutes = None
+    if run["status"] == "running" and done and parts > done:
+        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"])).total_seconds()
+        minutes = max(1, math.ceil(elapsed / done * (parts - done) / 60))
+    return {"state": run["status"], "run": run["id"], "done": done, "parts": parts, "minutes": minutes,
+            "percent": done * 100 // parts if parts else 0, "selected": run["selected"],
+            "findings": con.execute("SELECT COUNT(*) AS n FROM ai_findings WHERE run_id = ?",
+                                    (run["id"],)).fetchone()["n"]}
+
+
 def cloud_allowed(con, case_id: int):
     return con.execute("SELECT * FROM cloud_consents WHERE case_id = ?", (case_id,)).fetchone()
 
@@ -286,10 +301,19 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             (case["id"],)).fetchone()["n"]}
         cloud = cloud_allowed(con, case["id"])
         usable = [name for name in engines if name == "local" or cloud]
+        running = next((r for r in runs if r["status"] == "running"), None)
         return render(request, "ai.html", user, status, case=case, consent=consent, error=error,
                       available=bool(engines), engines=engines, usable=usable, cloud=cloud, chats=chats,
                       presets=PRESETS, verdicts=VERDICTS, runs=runs, current=current, rules=rules,
-                      counts=counts, findings=findings, chosen=chosen, thread=thread, media=media)
+                      counts=counts, findings=findings,
+                      analysis=progress_of(con, running) if running else None, running_run=running, chosen=chosen, thread=thread, media=media)
+
+    @routes.get("/cases/{case_id}/ai/progress")
+    def progress(case_id: int, user=User, con=Db):
+        load_case(con, case_id, user)
+        run = con.execute("SELECT * FROM ai_runs WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+                          (case_id,)).fetchone()
+        return progress_of(con, run) if run else {"state": "none"}
 
     @routes.get("/cases/{case_id}/ai")
     def show(request: Request, case_id: int, run: int = 0, finding: int = 0, user=User, con=Db):
