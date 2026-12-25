@@ -374,8 +374,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
-    app.include_router(linked.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
-                                     load_case=load_case, render=render, connector=connector))
+    app.include_router(linked.router(database=database, conn=conn, current_user=current_user,
+                                     check_csrf=check_csrf, load_case=load_case, render=render,
+                                     connector=connector, launch=launch or ai.in_background))
     app.include_router(users.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
                                     check_csrf=check_csrf, render=render))
     app.include_router(report.router(conn=conn, current_user=current_user, load_case=load_case, render=render))

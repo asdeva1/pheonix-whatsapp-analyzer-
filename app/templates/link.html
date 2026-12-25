@@ -1,6 +1,11 @@
 {% extends "base.html" %}{% set step = "link" %}
-{% block head %}{% if session and session.state in ("starting", "waiting_qr", "syncing") %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
-{% block body %}<h1>Scan with the account holder's phone</h1>
+{% block head %}{% if not progress and not left and session and session.state in ("starting", "waiting_qr", "syncing") %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block body %}{% if progress %}{% include "_copy.html" %}{% elif left %}
+<h1>Some files are still to be copied</h1>
+<section class="card"><p><b>{{ left.done }}</b> of <b>{{ left.total }}</b> files processed, <b>{{ left.copied }}</b> copied. The messages are saved.</p>
+<form method="post" action="/cases/{{ case.id }}/link/resume"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button data-busy="Reading the file list…">Finish copying files</button></form>
+<form method="post" action="/cases/{{ case.id }}/link/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Stop and unlink the phone</button></form></section>
+{% else %}<h1>Scan with the account holder's phone</h1>
 <p class="muted">WhatsApp → Settings → Linked devices → Link a device · {{ case.holder_name }} · {{ case.holder_number }}</p>
 {% if not unlinked %}<p class="error" role="alert">Phoenix could not remove the linked device. Remove it on the phone now: WhatsApp, Linked devices, choose the device, Log out.</p>{% endif %}
 {% if not available %}<p>Device linking is not available on this server. It needs the connector service on your own server. Use <a href="/cases/{{ case.id }}/messages">chat export import</a> instead.</p>
@@ -35,4 +40,4 @@
 <button data-busy="Copying. Keep the phone online…">Copy {{ wanted|length }} chat{{ "" if wanted|length == 1 else "s" }} and unlink</button></form>
 {% endif %}
 <form method="post" action="/cases/{{ case.id }}/link/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Cancel and unlink</button></form>
-</section>{% endif %}{% endblock %}
+</section>{% endif %}{% endif %}{% endblock %}

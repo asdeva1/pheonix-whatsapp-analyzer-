@@ -13,6 +13,6 @@
 <a href="/cases/{{ case.id }}/report" {% if step == "report" %}class="on"{% endif %}>4 · Report</a>
 {% else %}<a href="/" {% if step == "cases" %}class="on"{% endif %}>Cases</a>{% if user.role == "admin" %}<a href="/users">Users</a><a href="/audit">Audit log</a>{% endif %}{% endif %}
 <div class="me"><a href="/account">My account</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Sign out {{ user.username }}</button></form></div></nav>{% endif %}
-<div class="page"><main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<div class="page">{% if user and case is defined and case and step != "link" %}<a class="strip" hidden href="/cases/{{ case.id }}/link" data-strip="/cases/{{ case.id }}/link/progress"><span></span><progress max="100" value="0"></progress><b>View status</b></a>{% endif %}<main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
 <footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer></div>
 </body></html>

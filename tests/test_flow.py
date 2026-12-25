@@ -220,7 +220,7 @@ def test_withdrawing_consent_stops_a_claude_run_before_it_sends(database):  # no
     c.post(url + "/cloud", data={"csrf": csrf(c), "confirm": "yes"})
     assert ask(c, url, engine="claude").status_code == 303
     c.post(url + "/cloud", data={"csrf": csrf(c), "withdraw": "yes"})
-    jobs[0]()
+    jobs[-1]()   # the question; jobs[0] is the file copy
     assert cloud.prompts == []
     assert "withdrawn" in c.get(url + "/ai?run=1").text
 

@@ -46,7 +46,7 @@ def fake():
 def client(database, fake):  # noqa: F811
     from app.cli import create_user
     create_user(database, "examiner", PASSWORD)
-    c = TestClient(create_app(database, connector=fake), base_url="https://testserver")
+    c = TestClient(create_app(database, connector=fake, launch=lambda job: job()), base_url="https://testserver")
     c.database = database
     return c
 

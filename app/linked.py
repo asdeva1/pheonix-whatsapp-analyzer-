@@ -3,6 +3,9 @@ import hashlib
 import json
 import os
 import re
+import threading
+import time as clock
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -14,11 +17,15 @@ from .chats import message_hash
 from .connector import ConnectorError
 
 
-MAX_CASE_MEDIA = 500 * 1024 * 1024
+MAX_CASE_MEDIA = 5 * 1024 * 1024 * 1024
+WORKERS = 4        # files downloaded at the same time
+CHECK_EVERY = 3    # seconds between checks that the link is still alive
 
 
-def router(*, conn, current_user, check_csrf, load_case, render, connector) -> APIRouter:
+def router(*, database, conn, current_user, check_csrf, load_case, render, connector, launch) -> APIRouter:
     routes = APIRouter()
+    active = set()   # cases being copied by this process; a job from before a restart is not in it
+    guard = threading.Lock()
     Db = Depends(conn, scope="function")
     User = Depends(current_user)
     zone_name = os.environ.get("PHOENIX_TIMEZONE", "Asia/Kolkata")
@@ -45,7 +52,14 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
         if session and session.get("chats"):
             session = session | {"chats": [c | {"excluded": is_excluded(names, c["id"], c["name"])}
                                            for c in session["chats"]]}
+        with database.connect() as con:
+            progress = progress_of(con, case["id"])
+            left = None
+            if not progress and session:
+                row = saved(con, case["id"])
+                left = dict(row) if row["total"] > row["done"] else None
         return render(request, "link.html", user, status, case=case, consent=consent, error=error,
+                      progress=progress, left=left,
                       names=names,
                       available=connector is not None, session=session, unlinked=unlinked,
                       zone=zone_name)
@@ -70,27 +84,140 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
     def back(case_id, unlinked=True):
         return RedirectResponse(f"/cases/{case_id}/link" + ("" if unlinked else "?unlinked=no"), 303)
 
-    def copy_files(con, user, case, files):
-        """Stores each photo, voice note or document with its hash. A missing file is recorded as missing."""
-        total = copied = 0
-        for message_id, info in files:
-            data = None
-            if total < MAX_CASE_MEDIA:
-                try:
-                    data = connector.media(case["id"], info["ref"])
-                except ConnectorError:
-                    pass
-            total += len(data or b"")
-            copied += data is not None
-            con.execute("INSERT INTO media (message_id, case_id, name, mime, size, sha256, data) "
-                        "VALUES (?,?,?,?,?,?,?)",
-                        (message_id, case["id"], info["name"], info["mime"], len(data or b""),
-                         hashlib.sha256(data).hexdigest() if data is not None else "", data))
-            con.commit()   # one file at a time, so others are not kept waiting
-        if files:
-            audit.record(con, user["username"], "media.acquired",
-                         f"{case['case_ref']} copied={copied} missing={len(files) - copied}")
-            con.commit()
+    def alive(case_id) -> bool:
+        try:
+            status = connector.status(case_id)
+        except ConnectorError:
+            return False
+        return bool(status) and status.get("state") not in ("failed", "closed")
+
+    def job_row(con, case_id):
+        return con.execute("SELECT * FROM copy_jobs WHERE case_id = ?", (case_id,)).fetchone()
+
+    def set_job(con, case_id, **values):
+        columns = ", ".join(f"{name} = ?" for name in values)
+        con.execute(f"UPDATE copy_jobs SET {columns}, updated_at = ? WHERE case_id = ?",
+                    (*values.values(), clock.time(), case_id))
+        con.commit()
+
+    def fetch(case_id, info):
+        """(bytes or None, whether the connector answered)."""
+        try:
+            return connector.media(case_id, info["ref"]), True
+        except ConnectorError:
+            return None, False
+
+    def copy_files(username, case, files):
+        """Copies newest first and records each file with its hash. A lost link pauses the job,
+        so that files are never written off as missing just because nobody was there to ask."""
+        case_id = case["id"]
+        with database.connect() as con:
+            job = job_row(con, case_id)
+            done, copied, total_bytes = job["done"], job["copied"], int(job["bytes"])
+            unsure, checked = [], clock.time()
+
+            def store(message_id, info, data):
+                nonlocal done, copied, total_bytes
+                con.execute("INSERT INTO media (message_id, case_id, name, mime, size, sha256, data) "
+                            "VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                            (message_id, case_id, info["name"], info["mime"], len(data or b""),
+                             hashlib.sha256(data).hexdigest() if data is not None else "", data))
+                done += 1
+                copied += data is not None
+                total_bytes += len(data or b"")
+                set_job(con, case_id, done=done, copied=copied, bytes=total_bytes)
+
+            with ThreadPoolExecutor(WORKERS) as pool:
+                for at in range(0, len(files), WORKERS):
+                    if job_row(con, case_id)["state"] != "running":
+                        return
+                    batch = files[at:at + WORKERS]
+                    if total_bytes >= MAX_CASE_MEDIA:
+                        results = [(None, True)] * len(batch)
+                    else:
+                        results = list(pool.map(lambda f: fetch(case_id, f[2]), batch))
+                    broken = False
+                    for (_, message_id, info), (data, answered) in zip(batch, results):
+                        if data is not None:
+                            store(message_id, info, data)
+                        else:
+                            unsure.append((message_id, info))
+                            broken = broken or not answered
+                    last = at + WORKERS >= len(files)
+                    if unsure and (broken or last or clock.time() - checked >= CHECK_EVERY or not at):
+                        if not alive(case_id):
+                            set_job(con, case_id, state="paused")
+                            return
+                        if not broken:
+                            for message_id, info in unsure:
+                                store(message_id, info, None)
+                            unsure, checked = [], clock.time()
+                        elif last:
+                            set_job(con, case_id, state="paused")
+                            return
+            if unsure:
+                set_job(con, case_id, state="paused")
+                return
+            if job_row(con, case_id)["state"] != "running":
+                return
+            audit.record(con, username, "media.acquired",
+                         f"{case['case_ref']} copied={copied} missing={done - copied}")
+            unlinked = end_session(con, {"username": username}, case)
+            set_job(con, case_id, state="finished", unlinked=int(unlinked))
+
+    def start_copy(con, user, case, files, done=0, copied=0, total_bytes=0):
+        """files: (timestamp, message id, media info). Returns at once; the work runs behind."""
+        case_id = case["id"]
+        files = sorted(files, key=lambda f: (f[0], f[1]), reverse=True)
+        with guard:
+            if case_id in active:
+                return
+            active.add(case_id)
+        now = clock.time()
+        con.execute("DELETE FROM copy_jobs WHERE case_id = ?", (case_id,))
+        con.execute("INSERT INTO copy_jobs (case_id, state, total, done, copied, bytes, started_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (case_id, "running", done + len(files), done, copied, total_bytes, now, now))
+        con.commit()
+        username, case = user["username"], dict(case)
+
+        def run():
+            try:
+                copy_files(username, case, files)
+            except Exception:
+                with database.connect() as con:
+                    set_job(con, case_id, state="paused")
+                raise
+            finally:
+                active.discard(case_id)
+
+        launch(run)
+
+    def saved(con, case_id):
+        """Media messages from the linked device, and what has been recorded for them so far."""
+        return con.execute(
+            "SELECT COUNT(*) AS total, COUNT(md.message_id) AS done, COUNT(md.data) AS copied, "
+            "COALESCE(SUM(md.size), 0) AS bytes FROM messages m JOIN imports i ON i.id = m.import_id "
+            "LEFT JOIN media md ON md.message_id = m.id "
+            "WHERE m.case_id = ? AND i.date_order = 'linked' AND m.kind = 'media'", (case_id,)).fetchone()
+
+    def progress_of(con, case_id):
+        job = job_row(con, case_id)
+        if not job:
+            return None
+        state = job["state"]
+        if state == "running" and case_id not in active:
+            state = "paused"
+        total, done, copied = job["total"], job["done"], job["copied"]
+        minutes = None
+        rate_done, took = done, job["updated_at"] - job["started_at"]
+        if state == "running" and rate_done >= 20 and took > 5:
+            minutes = max(1, round((total - done) * took / rate_done / 60))
+        messages = con.execute("SELECT COUNT(*) AS n FROM messages WHERE case_id = ?", (case_id,)).fetchone()["n"]
+        return {"state": state, "total": total, "done": done, "copied": copied, "missing": done - copied,
+                "percent": done * 100 // total if total else 100, "megabytes": round(job["bytes"] / 1024 / 1024),
+                "minutes": minutes, "messages": messages, "unlinked": bool(job["unlinked"]),
+                "full": job["bytes"] >= MAX_CASE_MEDIA}
 
     @routes.get("/cases/{case_id}/link")
     def show(request: Request, case_id: int, unlinked: str = "", user=User, con=Db):
@@ -115,6 +242,9 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
         if len(number) < 10:
             return page(request, user, case, consent, 400,
                         "The case needs the holder's full WhatsApp number to check who scans.")
+        if case_id in active:
+            return back(case_id)
+        con.execute("DELETE FROM copy_jobs WHERE case_id = ?", (case_id,))
         con.execute("INSERT INTO exclusions (case_id, names) VALUES (?,?) "
                     "ON CONFLICT (case_id) DO UPDATE SET names = excluded.names", (case_id, exclude.strip()[:2000]))
         try:
@@ -159,6 +289,8 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
         since, until = bounds(case)
         names = excluded_names(con, case_id)
         stored, files = 0, []
+        if case_id in active:
+            return back(case_id)
         for chat in found:
             if chat["id"] not in chats or is_excluded(names, chat["id"], chat["name"]):
                 continue
@@ -185,14 +317,16 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
                  for n, (sent_at, sender, body, kind) in enumerate(kept, 1)])
             ids = {r["seq"]: r["id"] for r in con.execute(
                 "SELECT id, seq FROM messages WHERE import_id = ?", (row["id"],)).fetchall()}
-            files += [(ids[n], m["media"]) for n, m in enumerate(inside, 1) if m.get("media")]
+            files += [(m["ts"], ids[n], m["media"]) for n, m in enumerate(inside, 1) if m.get("media")]
             audit.record(con, user["username"], "chat.acquired",
                          f"{case['case_ref']} kept={len(kept)} zone={zone_name} sha256={digest}")
             stored += len(kept)
         if not stored:
             return refuse("Nothing new was found in the chosen chats. The device is still linked.")
         con.commit()  # keep the evidence before unlinking
-        copy_files(con, user, case, files)
+        if files:
+            start_copy(con, user, case, files)
+            return RedirectResponse(f"/cases/{case_id}/ai", 303)
         if end_session(con, user, case):
             return RedirectResponse(f"/cases/{case_id}/ai", 303)
         return back(case_id, unlinked=False)
@@ -201,6 +335,57 @@ def router(*, conn, current_user, check_csrf, load_case, render, connector) -> A
     def cancel(case_id: int, csrf: str = Form(), user=User, con=Db):
         check_csrf(user, csrf)
         case, _ = ready_case(con, case_id, user)
-        return back(case_id, end_session(con, user, case))
+        con.execute("UPDATE copy_jobs SET state = 'stopped' WHERE case_id = ? AND state != 'finished'",
+                    (case_id,))
+        unlinked = end_session(con, user, case)
+        con.execute("UPDATE copy_jobs SET unlinked = ? WHERE case_id = ?", (int(unlinked), case_id))
+        return back(case_id, unlinked)
+
+    @routes.get("/cases/{case_id}/link/progress")
+    def progress(case_id: int, user=User, con=Db):
+        load_case(con, case_id, user)
+        return progress_of(con, case_id) or {"state": "none"}
+
+    @routes.post("/cases/{case_id}/link/resume")
+    def resume(request: Request, case_id: int, csrf: str = Form(), user=User, con=Db):
+        """Copies only the files not yet recorded, for example after the server was restarted."""
+        check_csrf(user, csrf)
+        case, consent = ready_case(con, case_id, user)
+        if case_id in active:
+            return back(case_id)
+        try:
+            session = connector.status(case_id)
+            if not session:
+                raise ConnectorError("The linking session has ended. Messages already copied are saved.")
+            found = connector.collect(case_id, [c["id"] for c in session.get("chats", [])])
+        except ConnectorError as problem:
+            return page(request, user, case, consent, 502, str(problem))
+
+        # Match by what was stored. Where the counts differ, leave the file out rather than guess.
+        wanted, offered = {}, {}
+        for row in con.execute(
+                "SELECT m.id, m.sent_at, m.sender, m.body, i.chat_name, md.message_id AS stored "
+                "FROM messages m JOIN imports i ON i.id = m.import_id LEFT JOIN media md ON md.message_id = m.id "
+                "WHERE m.case_id = ? AND i.date_order = 'linked' AND m.kind = 'media' ORDER BY m.id",
+                (case_id,)).fetchall():
+            key = (row["chat_name"], row["sent_at"], row["sender"], row["body"])
+            wanted.setdefault(key, []).append((row["id"], row["stored"] is not None))
+        since, until = bounds(case)
+        for chat in found:
+            for m in chat["messages"]:
+                if m.get("media") and since <= m["ts"] <= until:
+                    key = (chat["name"][:200], datetime.fromtimestamp(m["ts"], zone).strftime("%Y-%m-%d %H:%M:%S"),
+                           case["holder_name"] if m["from_me"] else m["sender"], m["body"])
+                    offered.setdefault(key, []).append((m["ts"], m["media"]))
+        files = [(ts, message_id, info)
+                 for key, rows in wanted.items() if len(offered.get(key, [])) == len(rows)
+                 for (message_id, stored), (ts, info) in zip(rows, offered[key]) if not stored]
+        if not files:
+            return page(request, user, case, consent, 409, "No more files can be matched to the saved messages.",
+                        session)
+        so_far = saved(con, case_id)
+        audit.record(con, user["username"], "media.resumed", f"{case['case_ref']} left={len(files)}")
+        start_copy(con, user, case, files, so_far["done"], so_far["copied"], so_far["bytes"])
+        return back(case_id)
 
     return routes
