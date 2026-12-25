@@ -1,0 +1,9 @@
+# Lets Phoenix use Anthropic's Claude. This gives the phoenix service a way out to the internet.
+# Put ANTHROPIC_API_KEY in deploy/.env, then from this folder:
+#   docker compose -f docker-compose.yml -f claude.yml up -d --build
+services:
+  phoenix:
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in deploy/.env}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-sonnet-5-6}
+    networks: [private, outbound]

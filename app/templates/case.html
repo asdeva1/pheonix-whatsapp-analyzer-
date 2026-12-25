@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<h1>{{ case.case_ref }}: {{ case.matter }}</h1>
+{% extends "base.html" %}{% set step = "case" %}{% block body %}<h1>{{ case.case_ref }}: {{ case.matter }}</h1>
 <p>{{ case.organisation }} · {{ case.holder_name }} · {{ case.holder_number }}<br>
 Scope: {{ case.scope_chats }}, {{ case.scope_from }} to {{ case.scope_to }}</p>
 <h2>Authorisation and consent</h2>
@@ -12,7 +12,14 @@ Form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
 {% for key, text in confirmations.items() %}<label class="check"><input type="checkbox" name="confirm" value="{{ key }}" required> {{ text }}</label>{% endfor %}
 <label>Signed consent form (PDF) <input type="file" name="form_file" accept="application/pdf" required></label>
 <button>Record consent</button></form>{% endif %}
-{% if consent %}<p><a href="/cases/{{ case.id }}/report">Case report (save as PDF)</a></p>{% endif %}
+{% if consent %}<p><a href="/cases/{{ case.id }}/report">Case report (save as PDF)</a></p>
+<h2>Claude AI (cloud)</h2>
+{% if cloud %}<p>Allowed by {{ cloud.recorded_by }} at {{ cloud.recorded_at }} (UTC). Content analysed with Claude is sent to Anthropic.</p>
+<form method="post" action="/cases/{{ case.id }}/cloud"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="withdraw" value="yes"><button class="quiet">Stop using Claude for this case</button></form>
+{% elif claude %}<form method="post" action="/cases/{{ case.id }}/cloud" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<p>Claude reads Telugu, Hindi and English better than the small local model, and can look at photos and PDFs. Messages and files you analyse with it leave this server and go to Anthropic.</p>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> The signed consent covers sending this case's messages and files to Anthropic for analysis</label><button>Allow Claude for this case</button></form>
+{% else %}<p>Not set up on this server. It needs an Anthropic API key.</p>{% endif %}{% endif %}
 {% if user.role == "admin" %}<h2>Assigned examiners</h2>
 {% for name in members %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="username" value="{{ name }}"><input type="hidden" name="remove" value="yes"><span>{{ name }}</span><button>Remove</button></form>
 {% else %}<p>None. You and the case creator can see this case.</p>{% endfor %}

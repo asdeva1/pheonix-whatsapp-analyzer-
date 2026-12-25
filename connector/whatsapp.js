@@ -1,6 +1,6 @@
 // The only file that talks to WhatsApp. Sign-in keys live in memory and are never written to disk,
 // so a restart forgets the session.
-import makeWASocket, { Browsers, initAuthCreds } from '@whiskeysockets/baileys'
+import makeWASocket, { Browsers, downloadMediaMessage, initAuthCreds } from '@whiskeysockets/baileys'
 import pino from 'pino'
 
 const logger = pino({ level: 'silent' })   // library logs can contain message content
@@ -36,6 +36,8 @@ export function newConnect() {
       generateHighQualityLinkPreview: false
     })
     sock.ev.on('creds.update', update => Object.assign(auth.creds, update))
+    sock.downloadMedia = raw => downloadMediaMessage(raw, 'buffer', {},
+      { logger, reuploadRequest: sock.updateMediaMessage })
     return sock
   }
 }

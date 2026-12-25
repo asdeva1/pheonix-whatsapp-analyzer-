@@ -145,3 +145,24 @@ test('connector code never sends messages, receipts or presence', () => {
   assert.doesNotMatch(code, /sendMessage|relayMessage|readMessages|sendReceipt|sendPresenceUpdate|chatModify/)
   assert.match(code, /markOnlineOnConnect: false/)
 })
+
+test('keeps a media reference and downloads the file only when asked', async () => {
+  const { session, emit } = await linked()
+  session.sock.downloadMedia = async raw => Buffer.from(`bytes of ${raw.key.id}`)
+  emit('messages.upsert', { messages: [
+    msg(RAVI, 'p', FROM + 1, { imageMessage: { mimetype: 'image/jpeg', fileLength: 9, caption: 'receipt' } }),
+    msg(RAVI, 't', FROM + 2, { conversation: 'text' })] })
+  const [photo, text] = session.collect([RAVI])[0].messages
+  assert.deepEqual(photo.media, { ref: `${RAVI}|p`, mime: 'image/jpeg', name: '', size: 9 })
+  assert.equal(text.media, undefined)
+  assert.equal((await session.media(photo.media.ref)).toString(), 'bytes of p')
+  assert.equal(await session.media('unknown'), null)
+})
+
+test('refuses files over the size limit', async () => {
+  const { session, emit } = await linked()
+  session.sock.downloadMedia = async () => assert.fail('must not download')
+  emit('messages.upsert', { messages: [
+    msg(RAVI, 'v', FROM + 1, { videoMessage: { mimetype: 'video/mp4', fileLength: 50 * 1024 * 1024 } })] })
+  assert.equal(await session.media(`${RAVI}|v`), null)
+})

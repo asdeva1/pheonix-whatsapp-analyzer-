@@ -1,4 +1,4 @@
-// Turns a WhatsApp protocol message into the few fields Phoenix stores. Media is not downloaded.
+// Turns a WhatsApp protocol message into the few fields Phoenix stores. Media files are fetched separately, on request.
 const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension',
   'documentWithCaptionMessage', 'editedMessage']
 const MEDIA = { imageMessage: 'image', videoMessage: 'video', audioMessage: 'audio', documentMessage: 'document',
@@ -34,13 +34,25 @@ function describe(message) {
   return null   // reactions, key exchange and other protocol traffic
 }
 
+function mediaInfo(message) {
+  for (const key of Object.keys(MEDIA)) {
+    const media = message?.[key]
+    if (media) return { mime: String(media.mimetype ?? '').slice(0, 100), name: String(media.fileName ?? '').slice(0, 200),
+      size: seconds(media.fileLength ?? 0) }
+  }
+}
+
 export function toRecord({ key, messageTimestamp, message, messageStubType, pushName }) {
   const chat = key?.remoteJid
   if (!chat || !key.id || /@(broadcast|newsletter)$/.test(chat)) return null
-  const found = messageStubType === REVOKED ? ['deleted', 'This message was deleted'] : describe(content(message))
+  const inner = content(message)
+  const found = messageStubType === REVOKED ? ['deleted', 'This message was deleted'] : describe(inner)
   if (!found) return null
-  return { chat, id: key.id, ts: seconds(messageTimestamp), from_me: Boolean(key.fromMe),
+  const record = { chat, id: key.id, ts: seconds(messageTimestamp), from_me: Boolean(key.fromMe),
     author: key.participant || chat, pushName, kind: found[0], body: found[1] }
+  const media = found[0] === 'media' && mediaInfo(inner)
+  if (media) Object.assign(record, { media, raw: { key, message: inner } })   // raw is needed to download the file
+  return record
 }
 
 const digits = jid => jid.endsWith('@s.whatsapp.net') ? `+${jid.split(/[:@]/)[0]}` : ''

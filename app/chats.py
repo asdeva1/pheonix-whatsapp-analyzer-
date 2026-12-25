@@ -5,10 +5,10 @@ import json
 import sqlite3
 import zipfile
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import RedirectResponse
 
-from . import audit, parser
+from . import audit, parser, triggers
 
 PAGE_SIZE = 100
 MAX_TEXT = 20 * 1024 * 1024
@@ -42,6 +42,23 @@ def message_hash(sent_at: str, sender: str, body: str) -> str:
     return hashlib.sha256(json.dumps([sent_at, sender, body]).encode()).hexdigest()
 
 
+# Only types a browser shows without running anything; all others are downloaded.
+INLINE = {"image/jpeg", "image/png", "image/webp", "image/gif", "audio/ogg", "audio/mpeg", "audio/mp4",
+          "audio/aac", "video/mp4", "application/pdf"}
+
+
+def media_for(con, message_ids: list) -> dict:
+    """What is known about the files sent with these messages, without their content."""
+    found = {}
+    for start in range(0, len(message_ids), 500):
+        batch = message_ids[start:start + 500]
+        for row in con.execute(
+                f"SELECT message_id, name, mime, size, sha256 FROM media WHERE message_id IN "
+                f"({','.join('?' * len(batch))})", batch).fetchall():
+            found[row["message_id"]] = dict(row) | {"type": row["mime"].split(";")[0]}
+    return found
+
+
 def like(term: str) -> str:
     escaped = term.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
@@ -71,6 +88,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, max_upload) -> 
         altered = {r["id"] for r in rows
                    if r["sha256"] != message_hash(r["sent_at"], r["sender"], r["body"])}
         return render(request, "chats.html", user, status, error=error, case=case, consent=consent,
+                      media=media_for(con, [r["id"] for r in rows]), rules=triggers.for_case(con, case["id"]),
                       imports=imports, rows=rows, altered=altered, total=total, chat=chat, q=q,
                       number=number, last=last, orders=ORDERS)
 
@@ -82,6 +100,25 @@ def router(*, conn, current_user, check_csrf, load_case, render, max_upload) -> 
         audit.record(con, user["username"], "messages.searched" if q else "messages.viewed",
                      f"{case['case_ref']} {q}".strip())
         return page(request, user, con, case, consent, chat=chat, q=q, number=number)
+
+    @routes.get("/cases/{case_id}/media/{message_id}")
+    def file(case_id: int, message_id: int, user=User, con=Db):
+        case, _ = load_case(con, case_id, user)
+        row = con.execute("SELECT mime, sha256, data FROM media WHERE message_id = ? AND case_id = ?",
+                          (message_id, case_id)).fetchone()
+        if not row or row["data"] is None:
+            raise HTTPException(404, "No such file")
+        data, kind = bytes(row["data"]), row["mime"].split(";")[0]
+        if hashlib.sha256(data).hexdigest() != row["sha256"]:
+            audit.record(con, user["username"], "media.hash_mismatch", f"{case['case_ref']} MSG-{message_id:06d}")
+            con.commit()
+            raise HTTPException(409, "The stored file no longer matches its hash")
+        headers = {}
+        if kind not in INLINE:
+            kind = "application/octet-stream"
+            headers["Content-Disposition"] = f'attachment; filename="MSG-{message_id:06d}.bin"'
+            audit.record(con, user["username"], "media.downloaded", f"{case['case_ref']} MSG-{message_id:06d}")
+        return Response(data, media_type=kind, headers=headers)
 
     @routes.post("/cases/{case_id}/imports")
     def import_chat(request: Request, case_id: int, export_file: UploadFile, csrf: str = Form(),

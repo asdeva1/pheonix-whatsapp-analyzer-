@@ -4,6 +4,7 @@ import { chatName, personName, toRecord } from './messages.js'
 
 const IDLE_MS = 30_000          // history counts as complete after this long with nothing new
 const MAX_MESSAGES = 200_000
+export const MAX_MEDIA_BYTES = 16 * 1024 * 1024
 const RESTART_REQUIRED = 515, LOGGED_OUT = 401
 
 export class LinkSession {
@@ -127,8 +128,21 @@ export class LinkSession {
       id,
       name: chatName(this, id),
       messages: records.sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
-        .map(r => ({ ts: r.ts, sender: r.from_me ? '' : personName(this, r.author), from_me: r.from_me, body: r.body, kind: r.kind }))
+        .map(r => ({ ts: r.ts, sender: r.from_me ? '' : personName(this, r.author), from_me: r.from_me, body: r.body, kind: r.kind,
+          ...(r.media && { media: { ref: `${r.chat}|${r.id}`, ...r.media } }) }))
     }))
+  }
+
+  // The file behind one message, or null when it is too large or WhatsApp no longer has it.
+  async media(ref) {
+    const record = this.messages.get(ref)
+    if (!record?.raw || record.media.size > MAX_MEDIA_BYTES || !this.sock?.downloadMedia) return null
+    try {
+      const data = await this.sock.downloadMedia(record.raw)
+      return data.length > MAX_MEDIA_BYTES ? null : data
+    } catch {
+      return null
+    }
   }
 
   status() {

@@ -18,14 +18,14 @@ class Connector:
         url, token = os.environ.get("CONNECTOR_URL"), os.environ.get("CONNECTOR_TOKEN")
         return cls(url, token) if url and token else None
 
-    def _call(self, method, path, body=None):
+    def _call(self, method, path, body=None, timeout=30):
         """Returns the response bytes, or None when there is no such session."""
         request = urllib.request.Request(
             f"{self.url}/sessions/{path}", method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             if error.code == 404:
@@ -49,6 +49,10 @@ class Connector:
         if found is None:
             raise ConnectorError("The linking session has ended. Start again.")
         return json.loads(found)["chats"]
+
+    def media(self, case_id: int, ref: str):
+        """The file's bytes, or None when WhatsApp no longer has it or it is too large."""
+        return self._call("POST", f"{case_id}/media", {"ref": ref}, timeout=120)
 
     def stop(self, case_id: int) -> bool:
         """True when the device is unlinked."""

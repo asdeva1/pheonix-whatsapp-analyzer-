@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}{{ case.case_ref }} report{% endblock %}{% block head %}<script src="/static/print.js" defer></script>{% endblock %}
+{% extends "base.html" %}{% import "_media.html" as files %}{% set step = "report" %}{% block title %}{{ case.case_ref }} report{% endblock %}{% block head %}<script src="/static/print.js" defer></script>{% endblock %}
 {% block body %}<p class="noprint"><button id="print">Save as PDF / Print</button> <a href="/cases/{{ case.id }}">Back to case</a></p>
 <article class="report">
 <header><strong>Smartclues Technologies LLP</strong><span>Confidential</span></header>
@@ -17,17 +17,18 @@
 <h2>4. Findings confirmed by an examiner</h2>
 {% for f in findings %}<section><h3>{{ loop.index }}. {{ f.finding }}</h3><p>Confirmed by {{ f.reviewed_by }} at {{ f.reviewed_at }} (UTC), from analysis run {{ f.run_id }}.</p>
 <table><tr><th>Message</th><th>Time</th><th>Sender</th><th>Text</th><th>SHA-256</th></tr>
-{% for m in f.cited %}<tr><td>MSG-{{ "%06d"|format(m.id) }}</td><td>{{ m.sent_at }}</td><td>{{ m.sender }}</td><td class="body">{{ m.body }}{% if m.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}</td><td><code>{{ m.sha256 }}</code></td></tr>{% endfor %}</table></section>
+{% for m in f.cited %}<tr><td>MSG-{{ "%06d"|format(m.id) }}</td><td>{{ m.sent_at }}</td><td>{{ m.sender }}</td><td class="body">{{ m.body }}{% if m.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}{% if m.id in f.files %}{{ files.show(case.id, m, f.files) }}{% if f.files[m.id].sha256 %}<br>File SHA-256: <code>{{ f.files[m.id].sha256 }}</code>{% endif %}{% endif %}</td><td><code>{{ m.sha256 }}</code></td></tr>{% endfor %}</table></section>
 {% else %}<p>No findings have been confirmed.</p>{% endfor %}
 <p>Not included: {{ rejected }} rejected, {{ unreviewed }} not reviewed.</p>
 <h2>5. AI assistance</h2>
 {% if runs %}<table><tr><th>Run</th><th>Question</th><th>Model, prompt</th><th>Coverage</th></tr>
-{% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.question }}</td><td>{{ r.model }}, v{{ r.prompt_version }}</td><td>{{ r.status }}, {{ r.done - r.failed }} of {{ r.parts }} parts analysed</td></tr>{% endfor %}</table>
+{% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.question }}</td><td>{{ r.model }}{% if r.engine == "claude" %} (Anthropic cloud){% endif %}, v{{ r.prompt_version }}</td><td>{{ r.status }}, {{ r.done - r.failed }} of {{ r.parts }} parts analysed; {{ r.mode }} mode, {{ r.selected or r.messages }} of {{ r.messages }} messages</td></tr>{% endfor %}</table>
 {% else %}<p>No AI analysis was used.</p>{% endif %}
 <h2>6. Integrity and limitations</h2>
 <p>Audit log chain: {{ "intact" if intact else "BROKEN" }}. Latest entry {{ head.seq }}: <code>{{ head.hash }}</code><br>
 Report reference (SHA-256): <code>{{ reference }}</code></p>
 <ul><li>A language model can miss relevant messages and can be wrong. Only findings an examiner confirmed are listed.</li>
+{% if cloud %}<li>Sending content to Anthropic for analysis was allowed by {{ cloud.recorded_by }} at {{ cloud.recorded_at }} (UTC).</li>{% endif %}
 <li>Only messages inside the consented scope that were acquired are covered. Deleted and media content may be absent.</li>
 <li>Linked-device acquisition uses an unofficial WhatsApp client library.</li>
 <li>Phoenix has not yet completed formal validation testing.</li></ul>

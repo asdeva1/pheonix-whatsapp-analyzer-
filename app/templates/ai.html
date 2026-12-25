@@ -1,26 +1,56 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "_media.html" as files %}
+{% set step = "review" if current and current.status != "running" else "ask" %}
 {% block head %}{% if current and current.status == "running" %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
-{% block body %}<h1>{{ case.case_ref }}: AI analysis</h1>
-<p><a href="/cases/{{ case.id }}">Back to case</a> · <a href="/cases/{{ case.id }}/messages">Chats</a></p>
-{% if not available %}<p>AI analysis is not available on this server. It needs a local model on your own server, so that no chat text leaves it.</p>
-{% elif not consent %}<p class="error">Record consent first.</p>
-{% else %}<form method="post" action="/cases/{{ case.id }}/ai" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
-<label>Your question <textarea name="question" rows="3" maxlength="1000"></textarea></label>
-<button name="preset" value="">Ask</button>
-<p>Or run a preset:</p>
-{% for key, preset in presets.items() %}<button name="preset" value="{{ key }}">{{ preset[0] }}</button>{% endfor %}
-<p>Model: {{ model }}, running on this server. It can miss things and get things wrong. Check each finding against its messages.</p></form>{% endif %}
-{% if current %}<h2>{{ current.question }}</h2>
-<p>Run {{ current.id }} by {{ current.created_by }} at {{ current.created_at }} (UTC) · {{ current.model }} · {{ current.messages }} messages · {{ current.status }}{% if current.status == "running" %}: part {{ current.done }} of {{ current.parts }} read. This can take several minutes.{% endif %}</p>
+{% block body %}
+{% if not available %}<h1>Ask</h1><p>AI analysis is not available on this server. It needs a local model on this server or an Anthropic API key.</p>
+{% elif not consent %}<h1>Ask</h1><p class="error">Record consent first.</p>
+{% elif current and current.status == "running" %}
+<div class="card"><span class="muted">Your question</span><b>{{ current.question }}</b></div>
+<h1>Analysing {{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }}</h1>
+{% if current.parts %}<progress max="{{ current.parts }}" value="{{ current.done }}"></progress>{% else %}<progress></progress>{% endif %}
+<ul class="steps"><li>✓ Watch triggers checked in {{ counts.messages }} messages <b>{{ counts.flags }} flagged</b></li>
+<li>{% if current.parts %}✓ Messages to read <b>{{ current.selected }}</b>{% else %}● Picking out the messages to read{% endif %}</li>
+<li>● AI reading and writing findings <b>part {{ current.done }} of {{ current.parts }}</b></li></ul>
+<p class="muted">You can leave this screen. It keeps running.</p>
+{% elif current %}
+<div class="bar"><h1>{{ current.question }}</h1><a class="button quiet" href="/cases/{{ case.id }}/ai">Ask another question</a></div>
+<p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine == "claude" else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
 {% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
 {% elif current.status in ("failed", "interrupted") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
 {% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
-{% if current.status == "done" and not findings %}<p>No findings. This does not show that nothing relevant exists.</p>{% endif %}
-{% for f in findings %}<section class="card" id="f{{ f.row.id }}"><p><strong>{{ f.row.finding }}</strong></p>
-<table><tr><th>ID</th><th>Time</th><th>Sender</th><th>Message</th></tr>
-{% for m in f.cited %}<tr><td><code>MSG-{{ "%06d" % m.id }}</code></td><td>{{ m.sent_at }}</td><td>{{ m.sender or "(system)" }}</td><td class="body">{{ m.body }}{% if m.id in f.altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}</td></tr>{% endfor %}</table>
-{% if f.row.verdict %}<p>{{ verdicts[f.row.verdict] }} {{ f.row.reviewed_by }} at {{ f.row.reviewed_at }} (UTC)</p>{% else %}<p>Not yet checked.</p>{% endif %}
-<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ f.row.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<button name="verdict" value="confirmed">Confirm</button> <button name="verdict" value="rejected">Reject</button></form></section>{% endfor %}{% endif %}
-{% if runs %}<h2>Earlier runs</h2><ul>{% for r in runs %}<li><a href="?run={{ r.id }}">Run {{ r.id }}: {{ r.question }}</a> ({{ r.status }})</li>{% endfor %}</ul>{% endif %}{% endblock %}
+{% if current.status == "done" and not findings %}<p class="warnbox">No findings. This does not show that nothing relevant exists.{% if current.mode == "quick" %} Try Full mode.{% endif %}</p>{% endif %}
+{% if findings %}<div class="review"><div class="list">
+{% for f in findings %}<a class="finding {% if f.row.id == chosen.row.id %}on{% endif %}" href="?run={{ current.id }}&amp;finding={{ f.row.id }}"><strong>{{ f.row.finding }}</strong>
+<span class="muted">{{ f.cited|length }} message{{ "" if f.cited|length == 1 else "s" }}{% if f.row.verdict %} · {{ verdicts[f.row.verdict] }}{% endif %}</span>
+{% if f.flags %}<span class="flag">⚑ {{ f.flags|join(" · ") }}</span>{% endif %}</a>{% endfor %}</div>
+<div class="chat" id="f{{ chosen.row.id }}"><header><div>{% if chosen.row.verdict %}{{ verdicts[chosen.row.verdict] }} {{ chosen.row.reviewed_by }} at {{ chosen.row.reviewed_at }} (UTC){% else %}Not yet checked.{% endif %}</div>
+<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ chosen.row.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<button name="verdict" value="confirmed">Confirm</button> <button class="quiet" name="verdict" value="rejected">Reject</button></form></header>
+{% set last = namespace(chat="") %}
+{% for t in thread %}{% if t.chat != last.chat %}<h3>{{ t.chat }}</h3>{% set last.chat = t.chat %}{% endif %}
+<div class="bubble {% if t.cited %}cited{% endif %} {% if t.m.sender == case.holder_name %}mine{% endif %}"><small>{{ t.m.sender or "(system)" }} · {{ t.m.sent_at }} · MSG-{{ "%06d"|format(t.m.id) }}</small>
+<div class="body">{{ highlight(t.m.body, t.m.kind, rules) }}</div>{{ files.show(case.id, t.m, media) }}
+{% if t.altered %}<strong class="error">HASH MISMATCH</strong>{% endif %}</div>{% endfor %}
+<p class="muted">Highlighted messages support the finding. Only confirmed findings go in the report.</p></div></div>{% endif %}
+{% else %}
+{% if counts.messages %}<p class="done">{{ counts.chats }} chat{{ "" if counts.chats == 1 else "s" }} · {{ counts.messages }} message{{ "" if counts.messages == 1 else "s" }} · {{ counts.media }} file{{ "" if counts.media == 1 else "s" }} copied · {{ counts.flags }} flagged by watch triggers · <a href="/cases/{{ case.id }}/messages">View or search all messages</a></p>
+{% else %}<p class="warnbox">No chats yet. <a href="/cases/{{ case.id }}/link">Link the phone</a> or <a href="/cases/{{ case.id }}/messages">import an export</a>.</p>{% endif %}
+<div class="askgrid"><div>
+<h1>What do you want to find?</h1>
+<p class="muted">Ask in English, తెలుగు or हिन्दी. Telugu typed in English letters is fine.</p>
+<form method="post" action="/cases/{{ case.id }}/ai" class="ask"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<textarea id="question" name="question" rows="4" maxlength="1000" required aria-label="Your question" placeholder="For example: who discussed commission payments, and when?"></textarea>
+<div class="row"><label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
+<label>AI <select name="engine">{% for name in usable %}<option value="{{ name }}">{{ "Claude (Anthropic)" if name == "claude" else "Local model" }}: {{ engines[name].name }}</option>{% endfor %}</select></label>
+<label>Reading <select name="mode"><option value="quick">Quick: related messages</option><option value="full">Full: every message (slower)</option></select></label>
+<button {% if not usable %}disabled{% endif %}>Analyse →</button></div></form>
+<div class="chips">{% for key, preset in presets.items() %}<button type="button" class="chip" data-question="{{ preset[1] }}">{{ preset[0] }}</button>{% endfor %}</div>
+{% if "claude" in engines %}{% if cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
+<p class="muted">AI can miss things and get things wrong. Check each finding against its messages.</p>
+{% if runs %}<h2>Earlier questions</h2>{% for r in runs %}<a class="finding" href="?run={{ r.id }}"><span>Run {{ r.id }}: {{ r.question }}</span><span class="muted">{{ r.status }}</span></a>{% endfor %}{% endif %}
+</div>
+<aside class="card"><h2>Watch triggers</h2><p class="muted">Matches are highlighted in every chat.</p>
+{% for t in rules %}<form method="post" action="/cases/{{ case.id }}/triggers"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="name" value="{{ t.name }}"><input type="hidden" name="active" value="{{ 0 if t.active else 1 }}">
+<button class="trigger {% if t.active %}on{% endif %}" aria-pressed="{{ 'true' if t.active else 'false' }}"><b>{{ t.name }}</b><small>{{ "On" if t.active else "Off" }}</small></button></form>{% endfor %}
+<form method="post" action="/cases/{{ case.id }}/triggers" class="row"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input name="add" maxlength="60" required aria-label="Word, number or name" placeholder="Word, number or name"><button class="quiet">+ Add</button></form></aside></div>
+{% endif %}{% endblock %}

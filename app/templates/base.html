@@ -1,10 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css">{% block head %}{% endblock %}</head>
-<body>
-{% if user %}<nav><span class="brand"><strong>Phoenix</strong> <small>Smartclues Technologies</small></span><a href="/">Cases</a>{% if user.role == "admin" %}<a href="/users">Users</a><a href="/audit">Audit log</a>{% endif %}<a href="/account">My account</a>
-<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Sign out {{ user.username }}</button></form></nav>{% endif %}
-<main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
-<footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer>
+<title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>{% block head %}{% endblock %}</head>
+<body class="{{ 'app' if user else 'signin' }}">
+{% if user %}<nav><a class="brand" href="/"><strong>Phoenix</strong><small>Smartclues Technologies</small></a>
+{% if case is defined and case %}<p class="caseref">{{ case.case_ref }}</p>
+<a href="/">All cases</a>
+<a href="/cases/{{ case.id }}" {% if step == "case" %}class="on"{% endif %}>Case and consent</a>
+<a href="/cases/{{ case.id }}/link" {% if step == "link" %}class="on"{% endif %}>1 · Link phone</a>
+<a href="/cases/{{ case.id }}/ai" {% if step == "ask" %}class="on"{% endif %}>2 · Ask</a>
+<span class="step {% if step == 'review' %}on{% endif %}">3 · Review</span>
+<a href="/cases/{{ case.id }}/report" {% if step == "report" %}class="on"{% endif %}>4 · Report</a>
+{% else %}<a href="/" {% if step == "cases" %}class="on"{% endif %}>Cases</a>{% if user.role == "admin" %}<a href="/users">Users</a><a href="/audit">Audit log</a>{% endif %}{% endif %}
+<div class="me"><a href="/account">My account</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Sign out {{ user.username }}</button></form></div></nav>{% endif %}
+<div class="page"><main>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer></div>
 </body></html>

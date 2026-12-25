@@ -1,0 +1,8 @@
+{% macro show(case_id, m, media) %}{% set f = media.get(m.id) %}{% if f %}<div class="media">
+{% set url = "/cases/%d/media/%d"|format(case_id, m.id) %}
+{% if not f.sha256 %}<p class="gone">The file is no longer available from WhatsApp or is too large. The message is kept, the file is not.</p>
+{% elif f.type.startswith("image/") %}<a href="{{ url }}" target="_blank"><img src="{{ url }}" alt="Photo sent with MSG-{{ '%06d'|format(m.id) }}"></a>
+{% elif f.type.startswith("audio/") %}<audio controls preload="none" src="{{ url }}"></audio><small>Voice note: not transcribed, please listen</small>
+{% elif f.type.startswith("video/") %}<video controls preload="metadata" src="{{ url }}"></video>
+{% else %}<a class="doc" href="{{ url }}" target="_blank"><b>{{ "PDF" if f.type == "application/pdf" else "FILE" }}</b> {{ f.name or "document" }}</a>{% endif %}
+</div>{% endif %}{% endmacro %}

@@ -46,6 +46,16 @@ CREATE TABLE IF NOT EXISTS ai_findings (
   id {id}, run_id INTEGER NOT NULL REFERENCES ai_runs(id), finding TEXT NOT NULL,
   message_ids TEXT NOT NULL, verdict TEXT NOT NULL DEFAULT '', reviewed_by TEXT NOT NULL DEFAULT '',
   reviewed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS media (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id), case_id INTEGER NOT NULL REFERENCES cases(id),
+  name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, data {blob});
+CREATE TABLE IF NOT EXISTS exclusions (
+  case_id INTEGER PRIMARY KEY REFERENCES cases(id), names TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS case_triggers (
+  case_id INTEGER NOT NULL REFERENCES cases(id), name TEXT NOT NULL, words TEXT NOT NULL,
+  active INTEGER NOT NULL, PRIMARY KEY (case_id, name));
+CREATE TABLE IF NOT EXISTS cloud_consents (
+  case_id INTEGER PRIMARY KEY REFERENCES cases(id), recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -59,9 +69,14 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
 """
 
 # Columns added after the first release, for databases that already exist.
-USER_COLUMNS = {
-    "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
-    "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0"}
+NEW_COLUMNS = {
+    "users": {
+        "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
+        "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0"},
+    "ai_runs": {
+        "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
+        "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",
+        "media_skipped": "INTEGER NOT NULL DEFAULT 0"}}
 # Someone must be able to manage users: the oldest account, if nobody is admin yet.
 FIRST_ADMIN = ("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) "
                "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')")
@@ -137,12 +152,13 @@ class Database:
                 if not con.execute("SELECT 1 AS x FROM pg_trigger WHERE tgname = 'audit_guard' "
                                    "AND tgrelid = 'audit'::regclass").fetchone():
                     con.raw.execute(POSTGRES_GUARDS)
-                have = {row["column_name"] for row in con.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = current_schema() AND table_name = 'users'").fetchall()}
-                for name, kind in USER_COLUMNS.items():
-                    if name not in have:
-                        con.raw.execute(f"ALTER TABLE users ADD COLUMN {name} {kind}")
+                for table, columns in NEW_COLUMNS.items():
+                    have = {row["column_name"] for row in con.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = ?", (table,)).fetchall()}
+                    for name, kind in columns.items():
+                        if name not in have:
+                            con.raw.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                 con.execute(FIRST_ADMIN)
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -150,10 +166,11 @@ class Database:
             con.executescript(TABLES.format(id="INTEGER PRIMARY KEY", blob="BLOB"))
             con.executescript(SQLITE_GUARDS)
             lock(con)
-            have = {row["name"] for row in con.execute("PRAGMA table_info(users)")}
-            for name, kind in USER_COLUMNS.items():
-                if name not in have:
-                    con.execute(f"ALTER TABLE users ADD COLUMN {name} {kind}")
+            for table, columns in NEW_COLUMNS.items():
+                have = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in have:
+                        con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             con.execute(FIRST_ADMIN)
 
 

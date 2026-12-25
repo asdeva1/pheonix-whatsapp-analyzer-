@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import audit
-from .chats import message_hash
+from .chats import media_for, message_hash
 
 
 def router(*, conn, current_user, load_case, render) -> APIRouter:
@@ -33,9 +33,12 @@ def router(*, conn, current_user, load_case, render) -> APIRouter:
                 "ORDER BY sent_at, seq", [case_id, *ids]).fetchall()]
             for m in cited:
                 m["altered"] = m["sha256"] != message_hash(m["sent_at"], m["sender"], m["body"])
-            findings.append({**dict(row), "cited": cited})
+            files = media_for(con, [m["id"] for m in cited])
+            findings.append({**dict(row), "cited": cited, "files": files})
         data = {"case": dict(case), "consent": dict(consent), "imports": imports, "runs": runs,
                 "findings": findings, "rejected": rejected, "unreviewed": unreviewed}
+        cloud = con.execute("SELECT * FROM cloud_consents WHERE case_id = ?", (case_id,)).fetchone()
+        data["cloud"] = dict(cloud) if cloud else None
         generated = audit.now()
         reference = hashlib.sha256(json.dumps([data, user["username"], generated], sort_keys=True,
                                               default=str).encode()).hexdigest()

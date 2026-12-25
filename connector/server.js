@@ -33,7 +33,7 @@ export function createServer({ token, newConnect }) {
       res.end(type === 'application/json' ? JSON.stringify(value) : value)
     }
     if (!timingSafeEqual(digest(req.headers.authorization ?? ''), digest(`Bearer ${token}`))) return reply(401, {})
-    const [, id, action] = req.url.match(/^\/sessions\/(\d+)(?:\/(qr|collect))?$/) ?? []
+    const [, id, action] = req.url.match(/^\/sessions\/(\d+)(?:\/(qr|collect|media))?$/) ?? []
     if (!id) return reply(404, {})
 
     if (req.method === 'POST' && !action) {
@@ -51,6 +51,11 @@ export function createServer({ token, newConnect }) {
     if (req.method === 'GET' && action === 'qr') {
       if (!session.qr) return reply(404, {})
       return reply(200, await QRCode.toString(session.qr, { type: 'svg', margin: 2 }), 'image/svg+xml')
+    }
+    if (req.method === 'POST' && action === 'media') {
+      sessions.get(id).timer.refresh()   // copying many files takes time
+      const data = await session.media(String((await body(req)).ref))
+      return data ? reply(200, data, 'application/octet-stream') : reply(404, {})
     }
     if (req.method === 'POST' && action === 'collect') {
       return reply(200, { chats: session.collect((await body(req)).chats) })

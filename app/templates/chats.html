@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<h1>{{ case.case_ref }}: chats</h1>
+{% extends "base.html" %}{% import "_media.html" as files %}{% set step = "ask" %}{% block body %}<h1>{{ case.case_ref }}: chats</h1>
 <p><a href="/cases/{{ case.id }}">Back to case</a> · Consented range: {{ case.scope_from }} to {{ case.scope_to }} · Scope: {{ case.scope_chats }} · <a href="/cases/{{ case.id }}/ai">AI analysis</a></p>
 {% if not consent %}<p class="error">Record consent before importing chats.</p>{% else %}
 <details {% if not imports %}open{% endif %}><summary>Import an exported chat</summary>
@@ -20,7 +20,7 @@
 {% if altered %}<p class="error" role="alert">Some messages no longer match their hash. Investigate before relying on them.</p>{% endif %}
 <table><tr><th>ID</th><th>Time</th><th>Sender</th><th>Message</th></tr>
 {% for m in rows %}<tr><td><code>MSG-{{ "%06d" % m.id }}</code></td><td>{{ m.sent_at }}</td><td>{{ m.sender or "(system)" }}</td>
-<td class="body">{{ m.body }}{% if m.kind != "text" %} <em>[{{ m.kind }}]</em>{% endif %}{% if m.id in altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}</td></tr>
+<td class="body">{{ highlight(m.body, m.kind, rules) }}{% if m.kind != "text" %} <em>[{{ m.kind }}]</em>{% endif %}{% if m.id in altered %} <strong class="error">HASH MISMATCH</strong>{% endif %}{{ files.show(case.id, m, media) }}</td></tr>
 {% endfor %}</table>
 <p>{% if number > 1 %}<a href="?chat={{ chat }}&amp;q={{ q|urlencode }}&amp;number={{ number - 1 }}">Previous</a>{% endif %}
 Page {{ number }} of {{ last }}

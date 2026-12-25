@@ -1,30 +1,38 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% set step = "link" %}
 {% block head %}{% if session and session.state in ("starting", "waiting_qr", "syncing") %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
-{% block body %}<h1>{{ case.case_ref }}: link a device</h1>
-<p><a href="/cases/{{ case.id }}">Back to case</a> · {{ case.holder_name }} · {{ case.holder_number }} · Consented range: {{ case.scope_from }} to {{ case.scope_to }} ({{ zone }}) · Scope: {{ case.scope_chats }}</p>
+{% block body %}<h1>Scan with the account holder's phone</h1>
+<p class="muted">WhatsApp → Settings → Linked devices → Link a device · {{ case.holder_name }} · {{ case.holder_number }}</p>
 {% if not unlinked %}<p class="error" role="alert">Phoenix could not remove the linked device. Remove it on the phone now: WhatsApp, Linked devices, choose the device, Log out.</p>{% endif %}
-{% if not available %}<p>Device linking is not available on this server. It needs the connector service on your own server. Use chat export import instead.</p>
+{% if not available %}<p>Device linking is not available on this server. It needs the connector service on your own server. Use <a href="/cases/{{ case.id }}/messages">chat export import</a> instead.</p>
 {% elif not consent %}<p class="error">Record consent before linking a device.</p>
 {% elif not session or session.state in ("failed", "closed") %}
 {% if session and session.error %}<p class="error" role="alert">{{ session.error }}</p>{% endif %}
-<form method="post" action="/cases/{{ case.id }}/link" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<p>Linking uses an unofficial WhatsApp client. WhatsApp does not allow this and may restrict or ban the holder's number.</p>
+<form method="post" action="/cases/{{ case.id }}/link" class="two"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<section class="card"><h2>What will be copied</h2>
+<dl><dt>Chats</dt><dd>All, except excluded</dd><dt>Dates (consent)</dt><dd>{{ case.scope_from }} to {{ case.scope_to }} ({{ zone }})</dd><dt>Consented scope</dt><dd>{{ case.scope_chats }}</dd><dt>Photos, voice notes, documents</dt><dd>Yes, where still available</dd></dl>
+<label>Exclude these chats (names or numbers, one per line)<textarea name="exclude" rows="3" placeholder="Family&#10;Lawyer">{{ names }}</textarea></label></section>
+<section class="card"><h2>After the scan</h2>
+<p>✓ Copy chats and files, and record a hash for each<br>✓ Remove Phoenix from the phone's linked devices<br>✓ Open the question screen</p>
+<p class="warnbox">Linking uses an unofficial WhatsApp client. WhatsApp does not allow this and may restrict or ban the holder's number.</p>
 <label class="check"><input type="checkbox" name="holder_scans" value="yes" required> The holder is present, has been told this risk, agrees, and will scan the code with their own phone</label>
-<button>Show QR code</button></form>
+<button>Show QR code</button></section></form>
 {% else %}
+<section class="card center">
 {% if session.state in ("starting", "waiting_qr") %}
-<p>On the holder's phone: WhatsApp, Linked devices, Link a device.</p>
 {% if session.state == "waiting_qr" %}<img class="qr" src="/cases/{{ case.id }}/link/qr.svg" alt="QR code to link a device" width="280" height="280">{% else %}<p>Preparing the code…</p>{% endif %}
+<p class="muted">A new code appears every 20 seconds.</p>
 {% elif session.state == "syncing" %}
-<p>Linked. Receiving history: {{ session.count }} message{{ "" if session.count == 1 else "s" }} in the consented range so far. Keep the phone online. If this stays at zero for some minutes, nothing in the range was sent.</p>
+<h2>Phone linked</h2><progress></progress><p>Receiving history: {{ session.count }} message{{ "" if session.count == 1 else "s" }} in the consented range so far. Keep the phone online. If this stays at zero for some minutes, nothing in the range was sent.</p>
 {% else %}
+{% set wanted = session.chats|rejectattr("excluded")|list %}
+<h2>Ready to copy</h2>
 <p>History has stopped arriving. WhatsApp sends only part of the history, so this may not be every message.</p>
 {% if session.truncated %}<p class="error">The limit was reached. Narrow the date range.</p>{% endif %}
-<form method="post" action="/cases/{{ case.id }}/link/collect" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<fieldset><legend>Chats with messages in the consented range</legend>
-{% for c in session.chats %}<label class="check"><input type="checkbox" name="chats" value="{{ c.id }}"> {{ c.name }} ({{ c.count }})</label>{% endfor %}</fieldset>
-<label class="check"><input type="checkbox" name="in_scope" value="yes" required> The holder agrees that the ticked chats are inside the consented scope</label>
-<button>Copy these chats and unlink</button></form>
+<form method="post" action="/cases/{{ case.id }}/link/collect"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<details><summary>Review or exclude chats ({{ session.chats|length - wanted|length }} excluded)</summary>
+{% for c in session.chats %}<label class="check"><input type="checkbox" name="chats" value="{{ c.id }}" {% if c.excluded %}disabled{% else %}checked{% endif %}> {{ c.name }} ({{ c.count }}){% if c.excluded %} · excluded{% endif %}</label>{% endfor %}</details>
+<label class="check"><input type="checkbox" name="in_scope" value="yes" required> The holder agrees that these chats are inside the consented scope</label>
+<button data-busy="Copying. Keep the phone online…">Copy {{ wanted|length }} chat{{ "" if wanted|length == 1 else "s" }} and unlink</button></form>
 {% endif %}
-<form method="post" action="/cases/{{ case.id }}/link/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Cancel and unlink</button></form>
-{% endif %}{% endblock %}
+<form method="post" action="/cases/{{ case.id }}/link/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Cancel and unlink</button></form>
+</section>{% endif %}{% endblock %}

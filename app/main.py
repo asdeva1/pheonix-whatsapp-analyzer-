@@ -13,11 +13,11 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import ai, audit, chats, db, linked, report, security, users
+from . import ai, audit, chats, db, linked, report, security, triggers, users
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
-from .llm import Ollama
+from .llm import Claude, Ollama
 
 HERE = Path(__file__).parent
 COOKIE = "__Host-phoenix"
@@ -71,16 +71,29 @@ def setup_app(message: str) -> FastAPI:
 
 
 def create_app(database: Database | None = None, connector=None, llm=None, launch=None,
-               desktop=False) -> FastAPI:
+               desktop=False, claude=None) -> FastAPI:
     """desktop: one PC, local address only, first account created in the browser."""
     database = database or Database.from_env()
     connector = connector or Connector.from_env()
     llm = llm or Ollama.from_env()
+    claude = claude or Claude.from_env()
     database.init()
     create_first_user(database)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
+
+    pages.env.globals.update(highlight=triggers.highlight, matches=triggers.matches)
+    alerts: dict = {}   # flagged-message count per case, recounted only when its messages or triggers change
+
+    def alert_count(con, case_id) -> int:
+        rules = triggers.for_case(con, case_id)
+        size = con.execute("SELECT COUNT(*) AS n FROM messages WHERE case_id = ?", (case_id,)).fetchone()["n"]
+        key = (size, str(rules))
+        if alerts.get(case_id, (None, 0))[0] != key:
+            rows = con.execute("SELECT body, kind FROM messages WHERE case_id = ?", (case_id,)).fetchall()
+            alerts[case_id] = (key, sum(bool(triggers.matches(r["body"], r["kind"], rules)) for r in rows))
+        return alerts[case_id][1]
 
     def render(request, name, user=None, status=200, **ctx):
         return pages.TemplateResponse(request, name, {"user": user, **ctx}, status_code=status)
@@ -202,7 +215,26 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             "WHERE ? = 'admin' OR c.created_by = ? OR EXISTS (SELECT 1 FROM case_members m "
             "WHERE m.case_id = c.id AND m.user_id = ?) ORDER BY c.id DESC",
             (user["role"], user["username"], user["user_id"])).fetchall()
-        return render(request, "cases.html", user, cases=rows)
+        cases, stats = [], {"open": len(rows), "waiting": 0, "review": 0, "alerts": 0}
+        for row in rows:
+            have = con.execute(
+                "SELECT (SELECT COUNT(*) FROM messages WHERE case_id = ?) AS messages, "
+                "(SELECT COUNT(*) FROM ai_runs WHERE case_id = ?) AS runs, "
+                "(SELECT COUNT(*) FROM ai_findings f JOIN ai_runs r ON r.id = f.run_id "
+                "WHERE r.case_id = ? AND f.verdict = '') AS review", [row["id"]] * 3).fetchone()
+            if not row["legal_basis"]:
+                stage = ("Needs consent", "", "Record consent")
+            elif not have["messages"]:
+                stage = ("Consent recorded", "/link", "Link phone")
+                stats["waiting"] += 1
+            elif not have["runs"]:
+                stage = ("Ask", "/ai", "Ask a question")
+            else:
+                stage = ("Review", "/ai", "Open results")
+            stats["review"] += have["review"]
+            stats["alerts"] += alert_count(con, row["id"]) if have["messages"] else 0
+            cases.append(dict(row) | {"stage": stage})
+        return render(request, "cases.html", user, cases=cases, stats=stats)
 
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):
@@ -259,6 +291,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                     "ORDER BY u.username", (case["id"],)).fetchall():
                 (members if row["case_id"] else others).append(row["username"])
         return render(request, "case.html", user, status, case=case, consent=consent, error=error,
+                      cloud=ai.cloud_allowed(con, case["id"]), claude=claude,
                       bases=LEGAL_BASES, confirmations=CONFIRMATIONS, members=members, others=others)
 
     @app.get("/cases/{case_id}")
@@ -299,6 +332,25 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         audit.record(con, user["username"], "consent.recorded", f"{case['case_ref']} sha256={digest}")
         return RedirectResponse(f"/cases/{case_id}", 303)
 
+    @app.post("/cases/{case_id}/cloud")
+    def cloud_consent(request: Request, case_id: int, csrf: str = Form(), confirm: str = Form(""), withdraw: str = Form(""),
+                      user=Depends(current_user), con=Depends(conn, scope="function")):
+        check_csrf(user, csrf)
+        case, consent = load_case(con, case_id, user)
+        if not consent:
+            raise HTTPException(409, "Record consent first")
+        if withdraw:
+            con.execute("DELETE FROM cloud_consents WHERE case_id = ?", (case_id,))
+            audit.record(con, user["username"], "cloud_ai.withdrawn", case["case_ref"])
+        elif confirm != "yes":
+            return case_page(request, user, con, case, consent, 400,
+                             "Confirm that the signed consent covers sending content to Anthropic.")
+        else:
+            con.execute("INSERT INTO cloud_consents (case_id, recorded_by, recorded_at) VALUES (?,?,?) "
+                        "ON CONFLICT DO NOTHING", (case_id, user["username"], audit.now()))
+            audit.record(con, user["username"], "cloud_ai.allowed", case["case_ref"])
+        return RedirectResponse(f"/cases/{case_id}", 303)
+
     @app.post("/cases/{case_id}/members")
     def assign(case_id: int, csrf: str = Form(), username: str = Form(), remove: str = Form(""),
                user=Depends(admin_user), con=Depends(conn, scope="function")):
@@ -329,5 +381,5 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.include_router(report.router(conn=conn, current_user=current_user, load_case=load_case, render=render))
     app.include_router(ai.router(database=database, conn=conn, current_user=current_user,
                                  check_csrf=check_csrf, load_case=load_case, render=render,
-                                 llm=llm, launch=launch or ai.in_background))
+                                 llm=llm, claude=claude, launch=launch or ai.in_background))
     return app

@@ -25,23 +25,44 @@ warn until you install that authority's root certificate on the examiners' compu
 ## What it does and does not do
 
 - The number that scans must match the number on the case, or it is unlinked and nothing is kept.
-- Only messages in the consented dates are held, in memory. Only the chats you tick are stored.
+- Only messages in the consented dates are held, in memory. All chats are copied except the ones
+  excluded on the link screen; excluded chats are not stored.
 - Phoenix sends no messages and no read receipts. The linking library still sends the technical
   acknowledgements any linked device sends.
-- Contact and chat names are received from the phone to label chats; only the chosen chats are stored.
-- Media files are not downloaded; they appear as placeholders.
+- Contact and chat names are received from the phone to label chats.
+- Photos, voice notes, videos and documents are copied with a SHA-256 each, up to 16 MB a file and
+  500 MB a case, where WhatsApp still has them. Missing files are marked. They are stored in the
+  database, so backups grow. Voice notes are not transcribed.
 - History is partial. WhatsApp decides how much it sends. Message deletions are not recovered.
 - The connector needs outbound internet to WhatsApp. Phoenix itself has none.
 - Back up the `phoenix-data` volume and encrypt the server's disk: the database is not encrypted.
 
 ## AI analysis
 
-The model runs on the server (Ollama) and has no internet access. It reads every message in the
-chosen chats in parts, so long chats take a long time without a graphics card. Statements that do
-not cite a real message are discarded; an examiner confirms or rejects the rest. It can miss things
-and misread them, more so in Indian languages and mixed-language chats. It is an aid to reading the
-evidence, not evidence. A 7B model needs about 8 GB of memory free for Docker; set `AI_MODEL` in
-`deploy/.env` to change it.
+**Quick** mode asks the model for search words (English, Telugu and Hindi, in both scripts) and reads
+only the matching messages and those around them. **Full** mode reads every message. Quick can miss
+things that use other words. Statements that do not cite a real message are discarded; an examiner
+confirms or rejects the rest. It is an aid to reading the evidence, not evidence.
+
+**Watch triggers** flag words such as money, secrecy and account numbers without any model.
+
+**Local model** (Ollama): runs on the server with no internet access. Small models are weak at Telugu,
+above all Telugu typed in English letters. A 7B model needs about 8 GB of memory free for Docker;
+set `AI_MODEL` in `deploy/.env` to change it.
+
+## Using Claude (optional)
+
+Claude is Anthropic's hosted model. It also looks at copied photos and PDFs. It cannot listen to
+voice notes. What you analyse with it **leaves your server**, and it is charged to your API account.
+Its accuracy on your data has not been tested: check findings against the messages.
+
+1. Create an API key at https://console.anthropic.com and set a spend limit there.
+2. Put it in `deploy/.env` as `ANTHROPIC_API_KEY=`. Do not share or commit it.
+3. From `deploy`: `docker compose -f docker-compose.yml -f claude.yml up -d --build`
+4. On each case, under **Case and consent**, record that the signed consent covers sending content to
+   Anthropic. Without that, Claude is not offered for the case.
+
+To go back, run `docker compose up -d` without `claude.yml`.
 
 ## Forgotten password
 From the `deploy` folder:

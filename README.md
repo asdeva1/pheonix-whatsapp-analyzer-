@@ -6,8 +6,8 @@ it has been validated. Never commit evidence or the `data/` folder.
 ## Status
 Built: sign-in, cases, consent record, hash-chained audit log, "Export chat" import,
 conversation viewer and search, and linked-device (QR) acquisition for your own server
-and AI analysis with a local model
-(not yet tried with a real model). See `docs/PLAN.md`.
+and AI analysis with a local model or, optionally, Claude, with watch triggers
+and copied photos, voice notes and documents. Claude has not been tried with a real key. See `docs/PLAN.md`.
 
 ## Users and reports
 The first account is the admin. Admins add examiners under **Users** and assign them to cases;
