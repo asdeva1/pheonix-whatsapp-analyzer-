@@ -1,9 +1,11 @@
 """Synthetic data only."""
+import ast
 import importlib
 import os
 import re
 import sqlite3
 import sys
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -185,3 +187,10 @@ def test_missing_setup_is_explained_instead_of_crashing(monkeypatch, tmp_path, e
     response = TestClient(importlib.import_module("index").app).get("/login")
     assert response.status_code == 503 and expected in response.text
     sys.modules.pop("index", None)
+
+
+def test_entry_point_assigns_app_at_top_level():
+    """Vercel rejects the build otherwise."""
+    tree = ast.parse((Path(__file__).parents[1] / "index.py").read_text())
+    assert any(isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "app" for t in node.targets)
+               for node in tree.body)
