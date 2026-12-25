@@ -1,3 +1,7 @@
+{
+	# browsers send no server name when the address is an IP number, such as a cloud server's
+	default_sni {$PHOENIX_HOST}
+}
 {$PHOENIX_HOST} {
 	tls internal
 	reverse_proxy phoenix:8000

@@ -1,0 +1,7 @@
+# For a small cloud server: no local model. Claude is added by aws/claude.sh.
+services:
+  phoenix:
+    environment:
+      OLLAMA_URL: ""
+  ollama:
+    profiles: [local]
