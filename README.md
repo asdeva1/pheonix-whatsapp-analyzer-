@@ -41,6 +41,9 @@ The session cookie is HTTPS-only, so use TLS (your own certificate or a reverse 
   Keep a copy of the latest hash elsewhere.
 - Back up the database. Consent forms are limited to 4 MB.
 
+## Windows desktop app
+Runs without Docker. See [docs/DESKTOP.md](docs/DESKTOP.md).
+
 ## Device linking
 
 Runs only on your own server, not on Vercel. See [docs/SERVER.md](docs/SERVER.md).

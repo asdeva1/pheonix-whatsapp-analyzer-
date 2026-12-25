@@ -66,7 +66,9 @@ def setup_app(message: str) -> FastAPI:
     return app
 
 
-def create_app(database: Database | None = None, connector=None, llm=None, launch=None) -> FastAPI:
+def create_app(database: Database | None = None, connector=None, llm=None, launch=None,
+               desktop=False) -> FastAPI:
+    """desktop: one PC, local address only, first account created in the browser."""
     database = database or Database.from_env()
     connector = connector or Connector.from_env()
     llm = llm or Ollama.from_env()
@@ -97,7 +99,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     @app.middleware("http")
     async def guard(request: Request, call_next):
         response = None
-        if request.method == "POST":
+        if desktop and request.url.hostname not in ("127.0.0.1", "localhost"):
+            response = PlainTextResponse("Phoenix answers only on this computer", 400)
+        elif request.method == "POST":
             origin = request.headers.get("origin")
             length = request.headers.get("content-length", "")
             if origin and urlsplit(origin).netloc != request.headers.get("host"):
@@ -112,9 +116,38 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     async def to_login(request, exc):
         return RedirectResponse("/login", 303)
 
+    def has_users(con) -> bool:
+        return bool(con.execute("SELECT id FROM users LIMIT 1").fetchone())
+
     @app.get("/login")
     def login_form(request: Request):
+        if desktop:
+            with database.connect() as con:
+                if not has_users(con):
+                    return RedirectResponse("/setup", 303)
         return render(request, "login.html")
+
+    def first_run(con=Depends(conn, scope="function")):
+        if not desktop or has_users(con):
+            raise HTTPException(404)
+
+    @app.get("/setup", dependencies=[Depends(first_run)])
+    def setup_form(request: Request):
+        return render(request, "setup.html", minimum=security.MIN_PASSWORD)
+
+    @app.post("/setup", dependencies=[Depends(first_run)])
+    def setup_account(request: Request, username: str = Form(), password: str = Form(), repeat: str = Form()):
+        name, error = username.strip(), None
+        if not 0 < len(name) <= 64:
+            error = "Choose a username of 1 to 64 characters."
+        elif len(password) < security.MIN_PASSWORD:
+            error = f"The password needs at least {security.MIN_PASSWORD} characters."
+        elif password != repeat:
+            error = "The two passwords do not match."
+        if error:
+            return render(request, "setup.html", status=400, error=error, minimum=security.MIN_PASSWORD)
+        create_user(database, name, password, actor="setup")
+        return RedirectResponse("/login", 303)
 
     @app.post("/login")
     def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):

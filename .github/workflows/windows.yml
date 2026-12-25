@@ -1,0 +1,49 @@
+name: Windows installer
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "connector/**", "desktop/**", "tests/**", "requirements*.txt", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Install packages
+        run: |
+          pip install -r requirements-dev.txt pyinstaller
+          npm ci --omit=dev --prefix connector
+      - name: Test
+        run: |
+          pytest -q
+          cd connector
+          npm test
+      - name: Package
+        run: |
+          pyinstaller --noconfirm --name Phoenix --console --paths . --add-data "app/templates;app/templates" --add-data "app/static;app/static" --collect-data tzdata --collect-submodules uvicorn --exclude-module psycopg desktop/launcher.py
+          New-Item -ItemType Directory dist/Phoenix/node
+          Copy-Item (Get-Command node).Source dist/Phoenix/node/node.exe
+          New-Item -ItemType Directory dist/Phoenix/connector
+          Copy-Item connector/*.js, connector/package.json dist/Phoenix/connector
+          Copy-Item connector/node_modules dist/Phoenix/connector -Recurse
+      - name: Start the packaged app
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'node' }) -join ';'
+          dist/Phoenix/Phoenix.exe --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        timeout-minutes: 3
+      - name: Make the installer
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" desktop/installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phoenix-Setup
+          path: dist/Phoenix-Setup.exe
+          if-no-files-found: error

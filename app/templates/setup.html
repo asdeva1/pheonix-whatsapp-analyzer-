@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<h1>Create your Phoenix account</h1>
+<p>This is the first start. The account stays on this computer. There is no password recovery, so keep the password safe.</p>
+<form method="post" action="/setup" class="card">
+<label>Username <input name="username" required maxlength="64" autocomplete="username"></label>
+<label>Password (at least {{ minimum }} characters) <input name="password" type="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
+<label>Repeat password <input name="repeat" type="password" required autocomplete="new-password"></label>
+<button>Create account</button></form>{% endblock %}
