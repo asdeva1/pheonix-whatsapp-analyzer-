@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% set step = "review" %}
+{% block body %}
+<div class="bar noprint"><a class="button quiet" href="/cases/{{ case.id }}/exports/{{ export.id }}">Back</a><span class="muted">Print this page, or save it as PDF.</span></div>
+<div class="report"><h1>Hash certificate</h1>
+<dl><dt>Case</dt><dd>{{ case.case_ref }}</dd><dt>Matter</dt><dd>{{ case.matter }}</dd><dt>Organisation</dt><dd>{{ case.organisation }}</dd>
+<dt>Package</dt><dd>{{ export.file_name }}</dd><dt>Size in bytes</dt><dd>{{ export.size }}</dd><dt>Messages</dt><dd>{{ export.messages }}</dd>
+<dt>Exported by</dt><dd>{{ export.created_by }}</dd><dt>Time (UTC)</dt><dd>{{ export.created_at }}</dd></dl>
+<h2>SHA-256 of the package</h2><p><code>{{ export.sha256 }}</code></p>
+<h2>SHA-256 of each file</h2><table>{% for name, digest in files %}<tr><td>{{ name }}</td><td><code>{{ digest }}</code></td></tr>{% endfor %}</table>
+<p>Signature: ______________________ &nbsp; Name: ______________________ &nbsp; Date: ______________</p></div>
+{% endblock %}

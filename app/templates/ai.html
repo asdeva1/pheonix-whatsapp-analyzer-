@@ -43,20 +43,15 @@
 {% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
 {% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
 {% if current.status == "done" and not findings %}<p class="warnbox">No findings. This does not show that nothing relevant exists.{% if current.mode == "quick" %} Try Full mode.{% endif %}</p>{% endif %}
-{% if findings %}<div class="review"><div class="list">
-{% for f in findings %}<a class="finding {% if f.row.id == chosen.row.id %}on{% endif %}" href="?run={{ current.id }}&amp;finding={{ f.row.id }}"><strong>{{ f.row.finding }}</strong>
-<span class="muted">{{ f.cited|length }} message{{ "" if f.cited|length == 1 else "s" }}</span>
-<span class="tag {{ f.row.verdict }}">{{ verdicts[f.row.verdict] if f.row.verdict else "Not checked" }}</span>
-{% if f.flags %}<span class="flag">⚑ {{ f.flags|join(" · ") }}</span>{% endif %}</a>{% endfor %}</div>
-<div class="chat" id="f{{ chosen.row.id }}"><header><b>Evidence in context</b><span class="muted">{% if chosen.row.verdict %}{{ verdicts[chosen.row.verdict] }} {{ chosen.row.reviewed_by }} at {{ chosen.row.reviewed_at }} (UTC){% else %}Not yet checked.{% endif %}</span></header>
-{% set last = namespace(chat="") %}
-{% for t in thread %}{% if t.chat != last.chat %}<h3>{{ t.chat }}</h3>{% set last.chat = t.chat %}{% endif %}
-<div class="bubble {% if t.cited %}cited{% endif %} {% if t.m.sender == case.holder_name %}mine{% endif %}"><small>{{ t.m.sender or "(system)" }} · {{ t.m.sent_at }} · MSG-{{ "%06d"|format(t.m.id) }}{% if t.cited and not t.altered %} · hash verified{% endif %}</small>
-<div class="body">{{ highlight(t.m.body, t.m.kind, rules) }}</div>{{ files.show(case.id, t.m, media) }}
-{% if t.altered %}<strong class="error">HASH MISMATCH</strong>{% endif %}</div>{% endfor %}
-<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ chosen.row.id }}" class="actions"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<button name="verdict" value="confirmed">{{ icon("check") }}Confirm</button><button class="quiet" name="verdict" value="rejected">{{ icon("cross") }}Reject</button>{% if chosen.row.verdict %}<button class="quiet" name="verdict" value="undo">Undo</button>{% endif %}</form>
-<p class="muted">Highlighted messages support the finding. Only confirmed findings go in the report.</p></div></div>{% endif %}
+{% if findings %}<div class="filters">{% for key, label in [("", "All"), ("new", "Not checked"), ("confirmed", "Confirmed"), ("rejected", "Rejected")] %}<a class="chip button{% if only == key %} on{% endif %}" href="?run={{ current.id }}&amp;only={{ key }}">{{ label }}</a>{% endfor %}</div>
+{% for f in findings %}{% if not only or f.row.verdict == ("" if only == "new" else only) %}<article class="findcard" id="f{{ f.row.id }}">
+<div class="findhead"><strong>{{ f.row.finding }}</strong><span class="tag {{ f.row.verdict }}">{{ verdicts[f.row.verdict] if f.row.verdict else "Not checked" }}</span></div>
+<p class="muted">{{ f.cited|length }} message{{ "" if f.cited|length == 1 else "s" }}{% if f.flags %} · <span class="flag">⚑ {{ f.flags|join(" · ") }}</span>{% endif %}{% if f.row.verdict %} · {{ f.row.reviewed_by }} at {{ f.row.reviewed_at }} (UTC){% endif %}</p>
+{% for m in f.cited[:2] %}<blockquote><small>{{ m.sender or "(system)" }} · {{ m.sent_at }} · MSG-{{ "%06d"|format(m.id) }}</small><div class="body">{{ highlight(m.body, m.kind, rules) }}</div>{% if m.id in f.altered %}<strong class="error">HASH MISMATCH</strong>{% endif %}</blockquote>{% endfor %}
+<div class="actions">{% for import_id, first in f.chats %}<a class="button" href="/cases/{{ case.id }}/chat/{{ import_id }}?finding={{ f.row.id }}#m{{ first }}">{{ icon("ask") }}View chat{% if f.chats|length > 1 %}: {{ names[import_id] }}{% endif %}</a>{% endfor %}
+<form method="post" action="/cases/{{ case.id }}/ai/findings/{{ f.row.id }}" class="actions"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<button class="quiet" name="verdict" value="confirmed">{{ icon("check") }}Confirm</button><button class="quiet" name="verdict" value="rejected">{{ icon("cross") }}Reject</button>{% if f.row.verdict %}<button class="quiet" name="verdict" value="undo">Undo</button>{% endif %}</form></div></article>{% endif %}{% endfor %}
+<p class="muted">Check each finding in its chat. Only confirmed findings go in the report.</p>{% endif %}
 {% else %}
 <div class="stats icons">
 <div class="teal">{{ icon("ask", 28) }}<p><b>{{ counts.chats }}</b>chat{{ "" if counts.chats == 1 else "s" }}</p></div>

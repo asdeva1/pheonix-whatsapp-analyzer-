@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS cloud_consents (
   case_id INTEGER PRIMARY KEY REFERENCES cases(id), recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (
   name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS exports (
+  id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), import_id INTEGER NOT NULL REFERENCES imports(id),
+  file_name TEXT NOT NULL, sha256 TEXT NOT NULL, size DOUBLE PRECISION NOT NULL, messages INTEGER NOT NULL,
+  files TEXT NOT NULL, scope TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -126,7 +130,8 @@ class Postgres:
 class Database:
     def __init__(self, url: str | None = None, data_dir: Path | None = None):
         self.url = url
-        self.path = None if url else Path(data_dir or "data") / "phoenix.db"
+        self.data_dir = Path(data_dir or "data")
+        self.path = None if url else self.data_dir / "phoenix.db"
 
     @classmethod
     def from_env(cls):

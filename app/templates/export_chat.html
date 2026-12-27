@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ case.case_ref }} {{ chat.chat_name }}</title>
+<style>body{font:13px/1.5 "Segoe UI",system-ui,"Nirmala UI",sans-serif;margin:24px;color:#101828}div.m{border:1px solid #d0d5dd;border-radius:8px;padding:8px 12px;margin:8px 0;break-inside:avoid}
+small{color:#475467}.t{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:320px;max-height:260px;display:block}code{font-size:10px;overflow-wrap:anywhere}</style></head><body>
+<h1>{{ chat.chat_name }}</h1>
+<p>Case {{ case.case_ref }} · {{ "only the messages used in one finding" if scope == "cited" else "whole chat as acquired" }} · {{ rows|length }} messages · exported by {{ by }} at {{ made }} (UTC)</p>
+{% for m in rows %}<div class="m"><small>{{ m.sender or "(system)" }} · {{ m.sent_at }} · MSG-{{ "%06d"|format(m.id) }}</small><div class="t">{{ m.body }}</div>
+{% set f = files.get(m.id) %}{% if f %}{% if f.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")) %}<img src="{{ f }}" alt="">{% endif %}<a href="{{ f }}">{{ f }}</a><br>{% endif %}
+<code>SHA-256 {{ m.sha256 }}</code>{% if m.id in bad %} <b>HASH MISMATCH</b>{% endif %}</div>
+{% endfor %}</body></html>

@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from . import audit, cost, db, triggers, usage
-from .chats import media_for, message_hash
+from .chats import message_hash
 from .llm import LLMError
 
 PROMPT_VERSION = "2"
@@ -337,24 +337,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         if waiting:
             launch(partial(work, database, engines, waiting))
 
-    def evidence(con, case_id, findings, chosen, rules):
-        """The chosen finding shown in its chat: the cited messages and two on each side."""
-        cited = {m["id"] for m in chosen["cited"]}
-        wanted = {}
-        for m in chosen["cited"]:
-            for row in con.execute("SELECT * FROM messages WHERE case_id = ? AND import_id = ? "
-                                   "AND seq BETWEEN ? AND ?", (case_id, m["import_id"], m["seq"] - 2,
-                                                               m["seq"] + 2)).fetchall():
-                wanted[row["id"]] = row
-        names = {r["id"]: r["chat_name"] for r in con.execute(
-            "SELECT id, chat_name FROM imports WHERE case_id = ?", (case_id,)).fetchall()}
-        thread = []
-        for row in sorted(wanted.values(), key=lambda r: (r["import_id"], r["seq"])):
-            thread.append({"m": row, "cited": row["id"] in cited, "chat": names[row["import_id"]],
-                           "altered": row["sha256"] != message_hash(row["sent_at"], row["sender"], row["body"])})
-        return thread, media_for(con, list(wanted))
-
-    def page(request, user, con, case, consent, status=200, error=None, run_id=0, finding_id=0):
+    def page(request, user, con, case, consent, status=200, error=None, run_id=0, only=""):
         runs = con.execute("SELECT * FROM ai_runs WHERE case_id = ? ORDER BY id DESC",
                            (case["id"],)).fetchall()
         current = next((r for r in runs if r["id"] == run_id), None)
@@ -373,9 +356,11 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                 altered = {m["id"] for m in cited
                            if m["sha256"] != message_hash(m["sent_at"], m["sender"], m["body"])}
                 hit = sorted({name for m in cited for name in triggers.matches(m["body"], m["kind"], rules)})
-                findings.append({"row": row, "cited": cited, "altered": altered, "flags": hit})
-        chosen = next((f for f in findings if f["row"]["id"] == finding_id), findings[0] if findings else None)
-        thread, media = evidence(con, case["id"], findings, chosen, rules) if chosen else ([], {})
+                first = {}
+                for m in cited:   # one "View chat" for each chat the finding draws on
+                    first.setdefault(m["import_id"], m["id"])
+                findings.append({"row": row, "cited": cited, "altered": altered, "flags": hit,
+                                 "chats": list(first.items())})
         chats = con.execute("SELECT id, chat_name FROM imports WHERE case_id = ? ORDER BY id",
                             (case["id"],)).fetchall()
         counts = {"chats": len(chats), "messages": len(messages), "flags": flags, "media": con.execute(
@@ -392,8 +377,8 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                       available=bool(engines), engines=engines, usable=usable, cloud=cloud, cloud_on=cloud_enabled(con), chats=chats,
                       presets=PRESETS, verdicts=VERDICTS, runs=runs, current=current, rules=rules,
                       counts=counts, findings=findings,
-                      analysis=progress_of(con, running) if running else None, running_run=running, chosen=chosen, thread=thread,
-                      media=media, left=left, limit=limit,
+                      analysis=progress_of(con, running) if running else None, running_run=running,
+                      names={c["id"]: c["chat_name"] for c in chats}, only=only, left=left, limit=limit,
                       ahead=ahead_of(con, current) if current and current["status"] == "queued" else 0,
                       latest=progress_of(con, current)["latest"] if current else [])
 
@@ -414,13 +399,14 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         return RedirectResponse(f"/cases/{case_id}/ai" + (f"?run={row['id']}" if row else ""), 303)
 
     @routes.get("/cases/{case_id}/ai")
-    def show(request: Request, case_id: int, run: int = 0, finding: int = 0, user=User, con=Db):
+    def show(request: Request, case_id: int, run: int = 0, only: str = "", user=User, con=Db):
         case, consent = load_case(con, case_id, user)
         running = con.execute("SELECT id FROM ai_runs WHERE id = ? AND status IN ('running', 'queued')",
                               (run,)).fetchone()
         if not running:   # the page reloads itself while a run is in progress
             audit.record(con, user["username"], "ai.viewed", f"{case['case_ref']} run={run}")
-        return page(request, user, con, case, consent, run_id=run, finding_id=finding)
+        only = only if only in ("new", *VERDICTS) else ""
+        return page(request, user, con, case, consent, run_id=run, only=only)
 
     @routes.post("/cases/{case_id}/ai/runs/{run_id}/stop")
     def stop(case_id: int, run_id: int, csrf: str = Form(), user=User, con=Db):
@@ -547,6 +533,6 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                      finding_id))
         audit.record(con, user["username"], "ai.reviewed",
                      f"{case['case_ref']} finding={finding_id} {verdict}")
-        return RedirectResponse(f"/cases/{case_id}/ai?run={row['run_id']}&finding={finding_id}", 303)
+        return RedirectResponse(f"/cases/{case_id}/ai?run={row['run_id']}#f{finding_id}", 303)
 
     return routes

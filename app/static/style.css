@@ -167,3 +167,14 @@ body.split-login{background:#f4f6f8}
 .enter form{width:100%;max-width:380px;display:flex;flex-direction:column;gap:16px}.enter h2{font-size:28px;margin:0}.enter a{text-align:center;min-height:44px;line-height:44px}
 @media (max-width:700px){.pitch{padding:28px}.pitch h1{font-size:28px}}
 @media (max-width:900px){nav .group{display:none}}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.filters a{color:#101828;border-color:#d0d5dd;background:#fff}.filters a.on{background:#0a6b5d;color:#fff}
+.findcard{background:#fff;border:1px solid #e4e7ec;border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.findcard p{margin:4px 0 8px}.findhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.findhead .tag{border-radius:99px;padding:3px 10px;background:#f2f4f7;font-weight:600;font-size:12px;white-space:nowrap}
+.findhead .tag.confirmed{background:#d1fadf}.findhead .tag.rejected{background:#fee4e2}
+blockquote{margin:0 0 8px;padding:8px 14px;background:#fff8eb;border-left:3px solid #dc9a2c;border-radius:8px}blockquote small{color:#475467;font-weight:600}
+.search{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.search input[name=q]{min-width:260px}
+div.chat{display:flex;flex-direction:column;gap:10px;border-radius:14px;padding:16px}
+.bubble{scroll-margin-top:16px}.bubble.hit{background:#eef4ff}.bubble.current{border-color:#175cd3}
+.pager{margin:12px 0}.exportbox{margin-top:20px;gap:6px}.card.wide{max-width:none}

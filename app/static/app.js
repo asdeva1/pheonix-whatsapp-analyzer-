@@ -115,3 +115,14 @@ if (analysisStrip) {
     analysisStrip.querySelector('progress').value = p.percent
   })
 }
+
+// A package can be bigger than an upload may be, so its hash is worked out here and only the hash is sent.
+document.querySelectorAll('[data-hashcheck]').forEach(form => form.addEventListener('submit', async event => {
+  const picker = form.querySelector('[type=file]')
+  if (!picker.files.length || !window.crypto?.subtle) return
+  event.preventDefault()
+  const bytes = await crypto.subtle.digest('SHA-256', await picker.files[0].arrayBuffer())
+  form.querySelector('[name=digest]').value = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
+  picker.disabled = true
+  form.submit()
+}))

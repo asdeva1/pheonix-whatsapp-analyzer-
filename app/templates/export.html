@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% set step = "review" %}
+{% set at = "/cases/%d/exports/%d"|format(case.id, export.id) %}
+{% block body %}
+<div class="bar"><h1>Export ready</h1><div class="actions"><a class="button quiet" href="/cases/{{ case.id }}/chat/{{ export.import_id }}">Back to the chat</a></div></div>
+<p class="muted">{{ export.messages }} messages · {{ (export.size / 1024)|round(0, "ceil")|int }} KB · made by {{ export.created_by }} at {{ export.created_at }} (UTC)</p>
+<div class="card wide"><h2>{{ export.file_name }}</h2><p>SHA-256 of the whole package<br><code>{{ export.sha256 }}</code></p>
+<div class="actions"><a class="button" href="{{ at }}/download">{{ icon("file") }}Download .zip</a><a class="button quiet" href="{{ at }}/certificate">Hash certificate</a></div></div>
+<h2>Files inside</h2><table><tr><th>File</th><th>SHA-256</th></tr>
+{% for name, digest in files %}<tr><td>{{ name }}</td><td><code>{{ digest }}</code></td></tr>{% endfor %}
+<tr><td>manifest.csv</td><td class="muted">lists the hashes above</td></tr></table>
+<h2 id="check">Check a file against its hash</h2>
+{% if checked is not none %}<p role="status" class="{{ 'done' if checked else 'warnbox' }}">{{ "Matches: this is the package made above." if checked else "Does not match: this file or hash is not the package made above." }}</p>{% endif %}
+<form method="post" action="{{ at }}/check" enctype="multipart/form-data" class="card" data-hashcheck><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Choose the .zip<input type="file" name="file"></label>
+<label>Or paste its SHA-256<input name="digest" maxlength="64"></label>
+<button class="quiet">Check</button></form>
+{% endblock %}

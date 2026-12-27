@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import admin, ai, audit, chats, db, linked, report, security, triggers, usage, users
+from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -433,6 +433,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
+    app.include_router(export.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
+                                     load_case=load_case, render=render, pages=pages))
     app.include_router(linked.router(database=database, conn=conn, current_user=current_user,
                                      check_csrf=check_csrf, load_case=load_case, render=render,
                                      connector=connector, launch=launch or ai.in_background))

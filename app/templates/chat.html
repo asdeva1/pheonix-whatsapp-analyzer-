@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% import "_media.html" as files %}{% from "_icons.html" import icon %}
+{% set step = "review" %}
+{% set here = "/cases/%d/chat/%d"|format(case.id, chat.id) %}
+{% block body %}
+<div class="bar"><h1>{{ chat.chat_name }}</h1><div class="actions">
+<a class="button quiet" href="{{ '/cases/%d/review'|format(case.id) }}">Back to findings</a>
+<a class="button" href="#export">{{ icon("file") }}Export chat</a></div></div>
+<p>{% if bad %}<strong class="error">HASH MISMATCH on {{ bad|length }} message{{ "" if bad|length == 1 else "s" }}</strong>{% else %}<span class="pill">All {{ total }} hashes verified</span>{% endif %}
+<span class="muted">{{ total }} messages · page {{ page_number }} of {{ last }}</span></p>
+<form method="get" action="{{ here }}" class="search"><input type="hidden" name="finding" value="{{ finding }}">
+<input name="q" value="{{ q }}" aria-label="Search this chat" placeholder="Search this chat"><button class="quiet">{{ icon("search") }}Search</button>
+{% if matches %}<span class="muted">match {{ match }} of {{ matches }}</span>
+<a class="button quiet" href="?finding={{ finding }}&amp;q={{ q|urlencode }}&amp;match={{ match - 1 if match > 1 else matches }}#m{{ current }}">Previous match</a>
+<a class="button quiet" href="?finding={{ finding }}&amp;q={{ q|urlencode }}&amp;match={{ match % matches + 1 }}">Next match</a>
+{% elif q %}<span class="muted">No message matches</span>{% endif %}</form>
+<div class="chat">
+{% for m in rows %}<div id="m{{ m.id }}" class="bubble{% if m.id in hit_ids %} hit{% endif %}{% if m.id in cited %} cited{% endif %}{% if m.id == current %} current{% endif %}{% if m.sender == case.holder_name %} mine{% endif %}">
+<small>{{ m.sender or "(system)" }} · {{ m.sent_at }} · MSG-{{ "%06d"|format(m.id) }}{% if m.id in cited %} · used in this finding{% endif %}</small>
+<div class="body">{{ highlight(m.body, m.kind, rules) }}</div>{{ files.show(case.id, m, media) }}
+{% if m.id in bad %}<strong class="error">HASH MISMATCH</strong>{% endif %}</div>{% endfor %}
+</div>
+{% if last > 1 %}<div class="actions pager">{% if page_number > 1 %}<a class="button quiet" href="?finding={{ finding }}&amp;page={{ page_number - 1 }}">Earlier messages</a>{% endif %}
+{% if page_number < last %}<a class="button quiet" href="?finding={{ finding }}&amp;page={{ page_number + 1 }}">Later messages</a>{% endif %}</div>{% endif %}
+<form id="export" method="post" action="{{ here }}/export" class="card exportbox"><h2>Export this chat</h2>
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="finding" value="{{ finding }}">
+<label class="check"><input type="radio" name="scope" value="all" checked>The whole chat ({{ total }} messages)</label>
+{% if cited %}<label class="check"><input type="radio" name="scope" value="cited">Only the highlighted messages</label>{% endif %}
+<label class="check"><input type="checkbox" name="media" value="yes" checked>Include photos, voice notes and documents</label>
+<label class="check"><input type="checkbox" name="readable" value="yes" checked>Readable copy (open it and Save as PDF)</label>
+<label class="check"><input type="checkbox" name="sheet" value="yes" checked>Spreadsheet (CSV)</label>
+<p class="muted">The package gets a SHA-256 hash, and so does every file in it. The export is written to the audit log.</p>
+<button data-busy="Preparing…">Export with hash values</button></form>
+{% endblock %}
