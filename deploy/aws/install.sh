@@ -22,8 +22,17 @@ if [ ! -f .env ]; then
     printf 'CONNECTOR_TOKEN=%s\nPHOENIX_TIMEZONE=Asia/Kolkata\nBIND_ADDRESS=0.0.0.0\nCOMPOSE_FILE=docker-compose.yml:aws.yml\n' \
         "$(openssl rand -hex 32)" > .env
 fi
-sed -i '/^PHOENIX_HOST=/d' .env
-echo "PHOENIX_HOST=$ip" >> .env
+# A web address, once given, is remembered in .env so that updates do not go back to the number.
+name=${PHOENIX_DOMAIN:-$(sed -n 's/^PHOENIX_DOMAIN=//p' .env)}
+if [ -n "$name" ] && ! [[ $name =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]]; then
+    echo "Not a web address: $name" >&2
+    exit 1
+fi
+sed -i '/^PHOENIX_HOST=/d; /^PHOENIX_DOMAIN=/d; /^PHOENIX_CADDYFILE=/d' .env
+if [ -n "$name" ]; then
+    printf 'PHOENIX_DOMAIN=%s\nPHOENIX_CADDYFILE=Caddyfile.public\n' "$name" >> .env
+fi
+echo "PHOENIX_HOST=${name:-$ip}" >> .env
 
 docker compose up -d --build
-echo "Phoenix is at https://$ip"
+echo "Phoenix is at https://${name:-$ip}"

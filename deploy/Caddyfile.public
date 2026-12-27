@@ -1,0 +1,4 @@
+# Used when the server has a web address: Caddy gets and renews a free trusted certificate for it.
+{$PHOENIX_HOST} {
+	reverse_proxy phoenix:8000
+}
