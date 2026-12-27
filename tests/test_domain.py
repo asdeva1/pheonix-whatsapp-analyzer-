@@ -4,6 +4,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 DEPLOY = Path(__file__).parent.parent / "deploy"
 NAME = "phoenix-test.centralindia.cloudapp.azure.com"
 
@@ -47,3 +49,9 @@ def test_the_public_settings_ask_for_a_trusted_certificate():
     public = (DEPLOY / "Caddyfile.public").read_text()
     assert "tls internal" not in public and "reverse_proxy phoenix:8000" in public
     assert "${PHOENIX_CADDYFILE:-Caddyfile}" in (DEPLOY / "docker-compose.yml").read_text()
+
+
+def test_the_compose_files_can_be_read():
+    yaml = pytest.importorskip("yaml")
+    for path in DEPLOY.glob("*.yml"):
+        assert yaml.safe_load(path.read_text())["services"], path.name

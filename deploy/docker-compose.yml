@@ -39,7 +39,7 @@ services:
     ports: ["${BIND_ADDRESS:-127.0.0.1}:443:443"]
     environment:
       PHOENIX_HOST: ${PHOENIX_HOST:-localhost}
-    volumes: [./${PHOENIX_CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+    volumes: ["./${PHOENIX_CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro", "caddy-data:/data"]
     networks: [private, front]
 networks:
   private: {internal: true}
