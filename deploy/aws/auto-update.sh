@@ -20,7 +20,7 @@ fi
 mkdir -p "$backups"
 chmod 700 "$backups"
 docker compose cp phoenix:/data "$backups/$(date +%Y%m%d-%H%M%S)"
-ls -1d "$backups"/20* 2>/dev/null | head -n -3 | xargs -r rm -rf   # keeps the newest three
+find "$backups" -mindepth 1 -maxdepth 1 -name '20*' | sort | head -n -3 | xargs -r rm -rf   # keeps the newest three
 
 bash "$here/update.sh"
 echo "$latest" > "$marker"
