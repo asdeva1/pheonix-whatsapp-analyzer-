@@ -124,6 +124,12 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             raise HTTPException(403, "Only an admin can do this")
         return user
 
+    def owner_user(user=Depends(admin_user)):
+        """The company that runs the service. Manages agencies; sees none of their cases."""
+        if not user["platform"]:
+            raise HTTPException(403, "Only the service owner can do this")
+        return user
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
         response = None
@@ -190,8 +196,10 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     @app.post("/login")
     def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
         db.lock(con)  # count concurrent guesses one at a time
-        user = con.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-        locked = bool(user) and (user["locked_until"] > time.time() or not user["active"])
+        user = con.execute("SELECT u.*, o.active AS org_active FROM users u JOIN organisations o "
+                           "ON o.id = u.org_id WHERE username = ?", (username,)).fetchone()
+        locked = bool(user) and (user["locked_until"] > time.time() or not user["active"]
+                                 or not user["org_active"])
         good = security.check_password(password, user["pw_hash"] if user else security.DUMMY_HASH)
         if not user or locked or not good:
             if user and not locked:
@@ -222,9 +230,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         """The cases this person may see, each with where it stands. A fixed number of queries."""
         rows = con.execute(
             "SELECT c.*, k.legal_basis FROM cases c LEFT JOIN consents k ON k.case_id = c.id "
-            "WHERE ? = 'admin' OR c.created_by = ? OR EXISTS (SELECT 1 FROM case_members m "
-            "WHERE m.case_id = c.id AND m.user_id = ?) ORDER BY c.id DESC",
-            (user["role"], user["username"], user["user_id"])).fetchall()
+            "WHERE c.org_id = ? AND (? = 'admin' OR c.created_by = ? OR EXISTS (SELECT 1 FROM case_members m "
+            "WHERE m.case_id = c.id AND m.user_id = ?)) ORDER BY c.id DESC",
+            (user["org_id"], user["role"], user["username"], user["user_id"])).fetchall()
 
         def per_case(sql) -> dict:
             return {r["case_id"]: r["n"] for r in con.execute(sql).fetchall()}
@@ -297,7 +305,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             error = "The date range ends before it starts."
         if not error:
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
-                       "created_by": user["username"], "created_at": audit.now()}
+                       "created_by": user["username"], "created_at": audit.now(), "org_id": user["org_id"]}
             row = con.execute(
                 f"INSERT INTO cases ({','.join(values)}) VALUES ({','.join('?' * len(values))}) "
                 "ON CONFLICT DO NOTHING RETURNING id", list(values.values())).fetchone()
@@ -311,6 +319,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def load_case(con, case_id: int, user):
         """Every case page comes through here. A case the user may not see looks like no case."""
         case = con.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        if case and case["org_id"] != user["org_id"]:
+            case = None
         if case and user["role"] != "admin" and case["created_by"] != user["username"]:
             member = con.execute("SELECT 1 AS x FROM case_members WHERE case_id = ? AND user_id = ?",
                                  (case_id, user["user_id"])).fetchone()
@@ -326,7 +336,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             for row in con.execute(
                     "SELECT u.username, m.case_id FROM users u LEFT JOIN case_members m "
                     "ON m.user_id = u.id AND m.case_id = ? WHERE u.role = 'examiner' AND u.active = 1 "
-                    "ORDER BY u.username", (case["id"],)).fetchall():
+                    "AND u.org_id = ? ORDER BY u.username", (case["id"], case["org_id"])).fetchall():
                 (members if row["case_id"] else others).append(row["username"])
         have = con.execute(
             "SELECT (SELECT COUNT(*) FROM messages WHERE case_id = ?) AS messages, "
@@ -415,7 +425,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                user=Depends(admin_user), con=Depends(conn, scope="function")):
         check_csrf(user, csrf)
         case, _ = load_case(con, case_id, user)
-        member = con.execute("SELECT id FROM users WHERE username = ? AND role = 'examiner'", (username,)).fetchone()
+        member = con.execute("SELECT id FROM users WHERE username = ? AND role = 'examiner' AND org_id = ?",
+                             (username, user["org_id"])).fetchone()
         if not member:
             raise HTTPException(404, "No such examiner")
         if remove:
@@ -428,7 +439,10 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     @app.get("/audit")
     def audit_page(request: Request, user=Depends(admin_user), con=Depends(conn, scope="function")):
-        rows = con.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT 200").fetchall()
+        # the chain is one for the whole server; each agency reads only what its own people did
+        rows = con.execute("SELECT * FROM audit WHERE actor IN (SELECT username FROM users WHERE org_id = ?) "
+                           "OR (? = 1 AND actor IN ('setup', 'cli')) ORDER BY seq DESC LIMIT 200",
+                           (user["org_id"], user["org_id"])).fetchall()
         return render(request, "audit.html", user, rows=rows, intact=audit.verify(con))
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
@@ -440,7 +454,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                                      connector=connector, launch=launch or ai.in_background))
     app.include_router(users.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
                                     check_csrf=check_csrf, render=render))
-    app.include_router(admin.router(database=database, conn=conn, admin_user=admin_user,
+    app.include_router(admin.router(database=database, conn=conn, admin_user=admin_user, owner_user=owner_user,
                                     check_csrf=check_csrf, render=render))
     app.include_router(report.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                      load_case=load_case, render=render, llm=llm,

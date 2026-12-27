@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "platform" %}{% block body %}
+<div class="bar"><div><h1>Agencies</h1><span class="muted">Each agency sees only its own users and cases. You cannot open their cases.</span></div></div>
+<div class="userpage"><div class="scroll"><table><tr><th>Agency</th><th>Users</th><th>Cases</th><th>Claude analyses this month</th><th>Status</th><th>Action</th></tr>
+{% for r in rows %}<tr><td><b>{{ r.name }}</b></td><td>{{ r.people }}</td><td>{{ r.cases }}</td><td>{{ r.analyses }}</td>
+<td><span class="pill{{ '' if r.active else ' idle' }}">{{ "Active" if r.active else "Suspended" }}</span></td>
+<td>{% if r.id == user.org_id %}<span class="muted">Yours</span>{% else %}<form method="post" action="/platform/{{ r.id }}/active"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="active" value="{{ 'no' if r.active else 'yes' }}"><button class="quiet">{{ "Suspend" if r.active else "Activate" }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+<form method="post" action="/platform" class="card"><h2>Add an agency</h2><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Agency name <input name="name" required maxlength="200"></label>
+<label>Its admin's full name <input name="full_name" maxlength="200"></label>
+<label>Admin username <input name="username" required maxlength="64" autocomplete="off"></label>
+<label>Temporary password (at least {{ minimum }} characters) <input type="password" name="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
+<p class="muted">They must change it at first sign-in.</p><button>{{ icon("plus") }}Add agency</button></form></div>{% endblock %}

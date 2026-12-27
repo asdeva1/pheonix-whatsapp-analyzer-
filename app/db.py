@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 TABLES = """
+CREATE TABLE IF NOT EXISTS organisations (
+  id {id}, name TEXT UNIQUE NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS users (
   id {id}, username TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL,
   failed INTEGER NOT NULL DEFAULT 0, locked_until DOUBLE PRECISION NOT NULL DEFAULT 0);
@@ -15,10 +17,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   csrf TEXT NOT NULL, last_seen DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS cases (
-  id {id}, case_ref TEXT UNIQUE NOT NULL, matter TEXT NOT NULL,
+  id {id}, case_ref TEXT NOT NULL, matter TEXT NOT NULL,
   organisation TEXT NOT NULL, holder_name TEXT NOT NULL, holder_number TEXT NOT NULL,
   scope_chats TEXT NOT NULL, scope_from TEXT NOT NULL, scope_to TEXT NOT NULL,
-  created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, org_id INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS case_members (
   case_id INTEGER NOT NULL REFERENCES cases(id), user_id INTEGER NOT NULL REFERENCES users(id),
   PRIMARY KEY (case_id, user_id));
@@ -87,7 +89,9 @@ NEW_COLUMNS = {
     "users": {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
         "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",
-        "reset_requested": "TEXT NOT NULL DEFAULT ''"},
+        "reset_requested": "TEXT NOT NULL DEFAULT ''",
+        "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0"},
+    "cases": {"org_id": "INTEGER NOT NULL DEFAULT 1"},
     "ai_runs": {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
         "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",
@@ -97,6 +101,14 @@ NEW_COLUMNS = {
 # Someone must be able to manage users: the oldest account, if nobody is admin yet.
 FIRST_ADMIN = ("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) "
                "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')")
+
+# The first agency is the company that runs the service, and its oldest admin manages the other agencies.
+FIRST_ORG = ("INSERT INTO organisations (name) SELECT 'Smartclues Technologies LLP' "
+             "WHERE NOT EXISTS (SELECT 1 FROM organisations)")
+FIRST_PLATFORM = ("UPDATE users SET platform = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin' "
+                  "AND org_id = 1) AND NOT EXISTS (SELECT 1 FROM users WHERE platform = 1)")
+# A case number is unique inside one agency, not across the service.
+CASE_REFS = "CREATE UNIQUE INDEX IF NOT EXISTS cases_by_org_ref ON cases (org_id, case_ref)"
 
 POSTGRES_GUARDS = """
 CREATE OR REPLACE FUNCTION audit_readonly() RETURNS trigger LANGUAGE plpgsql AS
@@ -177,7 +189,9 @@ class Database:
                     for name, kind in columns.items():
                         if name not in have:
                             con.raw.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
-                con.execute(FIRST_ADMIN)
+                con.raw.execute("ALTER TABLE cases DROP CONSTRAINT IF EXISTS cases_case_ref_key")
+                for statement in (CASE_REFS, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
+                    con.execute(statement)
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self.connect() as con:
@@ -189,7 +203,30 @@ class Database:
                 for name, kind in columns.items():
                     if name not in have:
                         con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
-            con.execute(FIRST_ADMIN)
+        self._unique_per_agency()
+        with self.connect() as con:
+            for statement in (CASE_REFS, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
+                con.execute(statement)
+
+    def _unique_per_agency(self) -> None:
+        """Older SQLite databases made case numbers unique everywhere, which only a rebuild of the table undoes."""
+        con = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        try:
+            made = con.execute("SELECT sql FROM sqlite_master WHERE name = 'cases'").fetchone()[0]
+            if "case_ref TEXT UNIQUE" not in made:
+                return
+            con.execute("PRAGMA foreign_keys = OFF")   # other tables keep pointing at "cases"
+            con.execute("BEGIN IMMEDIATE")
+            made = made.replace("case_ref TEXT UNIQUE", "case_ref TEXT", 1)
+            con.execute(made.replace("cases", "cases_new", 1))
+            con.execute("INSERT INTO cases_new SELECT * FROM cases")
+            con.execute("DROP TABLE cases")
+            con.execute("ALTER TABLE cases_new RENAME TO cases")
+            if con.execute("PRAGMA foreign_key_check").fetchall():
+                raise SetupError("The database could not be upgraded. Restore the last backup.")
+            con.execute("COMMIT")
+        finally:
+            con.close()
 
 
 def lock(con) -> None:

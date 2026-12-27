@@ -14,17 +14,20 @@ from .db import Database
 
 
 def create_user(database: Database, username: str, password: str, actor: str = "cli",
-                role: str | None = None, full_name: str = "", must_change: bool = False) -> bool:
+                role: str | None = None, full_name: str = "", must_change: bool = False, org_id: int = 1) -> bool:
     """role None: admin for the very first account, examiner after that."""
     if len(password) < security.MIN_PASSWORD:
         raise ValueError(f"password must be at least {security.MIN_PASSWORD} characters")
     database.init()
     with database.connect() as con:
-        role = role or ("examiner" if con.execute("SELECT id FROM users LIMIT 1").fetchone() else "admin")
+        first = not con.execute("SELECT id FROM users LIMIT 1").fetchone()
+        role = role or ("admin" if first else "examiner")
         added = con.execute(
-            "INSERT INTO users (username, pw_hash, role, full_name, must_change) VALUES (?,?,?,?,?) "
+            "INSERT INTO users (username, pw_hash, role, full_name, must_change, org_id, platform) "
+            "VALUES (?,?,?,?,?,?,?) "
             "ON CONFLICT DO NOTHING RETURNING id",
-            (username, security.hash_password(password), role, full_name, int(must_change))).fetchone()
+            (username, security.hash_password(password), role, full_name, int(must_change), org_id,
+             int(first and role == "admin"))).fetchone()
         if added:
             audit.record(con, actor, "user.created", username)
     return bool(added)

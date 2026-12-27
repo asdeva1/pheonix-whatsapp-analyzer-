@@ -18,7 +18,7 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
 
     def users_page(request, user, con, status=200, error=None, q=""):
         rows = [dict(r) for r in con.execute("SELECT username, full_name, role, active, locked_until, reset_requested "
-                                             "FROM users ORDER BY id").fetchall()]
+                                             "FROM users WHERE org_id = ? ORDER BY id", (user["org_id"],)).fetchall()]
         rows = [r for r in rows if q.lower() in (r["username"] + " " + r["full_name"]).lower()]
         for r in rows:
             r["analyses"] = usage.analyses(con, r["username"])
@@ -47,7 +47,7 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
         elif len(password) < security.MIN_PASSWORD:
             error = f"The password needs at least {security.MIN_PASSWORD} characters."
         elif not create_user(database, name, password, actor=user["username"], role=role,
-                             full_name=full_name.strip(), must_change=True):
+                             full_name=full_name.strip(), must_change=True, org_id=user["org_id"]):
             error = "That username already exists."
         if error:
             with database.connect() as con:
@@ -55,7 +55,8 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
         return RedirectResponse("/users", 303)
 
     def target(con, user, username):
-        row = con.execute("SELECT id, role FROM users WHERE username = ?", (username,)).fetchone()
+        row = con.execute("SELECT id, role FROM users WHERE username = ? AND org_id = ?",
+                          (username, user["org_id"])).fetchone()
         if not row:
             raise HTTPException(404, "No such user")
         return row
