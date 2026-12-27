@@ -4,6 +4,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 from app import idle
 from app.db import Database
 from app.security import create_session
@@ -93,3 +95,10 @@ def test_a_failed_build_is_tried_again(tmp_path):
     run = server(tmp_path, build_fails=True)
     assert run().returncode != 0 and run().returncode != 0
     assert built(tmp_path) == 2
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give the folder to another user")
+def test_the_timer_runs_as_root_on_a_folder_another_user_owns(tmp_path):
+    run = server(tmp_path)
+    subprocess.run(["chown", "-R", "65534:65534", str(tmp_path / "clone")], check=True)
+    assert run().returncode == 0 and built(tmp_path) == 1

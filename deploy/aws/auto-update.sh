@@ -4,6 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$here/../.."
 backups=${PHOENIX_BACKUPS:-/root/phoenix-backups}
+# The timer runs as root and the folder belongs to the user who installed it; git refuses that unless told.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$(cd "$repo" && pwd)"
 marker="$repo/.git/phoenix-installed"   # written only after a build succeeds, so a failed one is tried again
 
 git -C "$repo" fetch -q origin main
