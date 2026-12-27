@@ -47,7 +47,7 @@ def test_temporary_password_must_be_changed_first(client):
     assert ravi.get("/", follow_redirects=False).status_code == 303
     ravi.post("/account/password", data={"csrf": token(ravi), "current": TEMP, "password": OWN, "repeat": OWN})
     assert ravi.get("/", follow_redirects=False).status_code == 200
-    assert browser(client, "ravi", TEMP).get("/", follow_redirects=False).headers["location"] == "/login"
+    assert browser(client, "ravi", TEMP).get("/cases", follow_redirects=False).headers["location"] == "/login"
 
 
 def test_examiner_sees_only_own_and_assigned_cases(client):
@@ -82,7 +82,7 @@ def test_disabled_user_is_signed_out_and_admin_cannot_disable_self(client):
     ravi = examiner(client)
     client.post("/users/ravi/active", data={"csrf": token(client), "active": "no"})
     assert ravi.get("/", follow_redirects=False).headers["location"] == "/login"
-    assert browser(client, "ravi", OWN).get("/", follow_redirects=False).status_code == 303
+    assert browser(client, "ravi", OWN).get("/cases", follow_redirects=False).status_code == 303
     assert client.post("/users/examiner/active",
                        data={"csrf": token(client), "active": "no"}).status_code == 400
     assert client.get("/users").status_code == 200

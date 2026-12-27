@@ -30,7 +30,7 @@ def database(tmp_path):
     url = os.environ.get("TEST_DATABASE_URL")
     if url:
         with psycopg.connect(url) as con:
-            con.execute("DROP TABLE IF EXISTS exports, organisations, media, exclusions, case_triggers, cloud_consents, case_members, settings, ai_findings, ai_runs, audit, messages, imports, consents, sessions, cases, users")
+            con.execute("DROP TABLE IF EXISTS demo_requests, exports, organisations, media, exclusions, case_triggers, cloud_consents, case_members, settings, ai_findings, ai_runs, audit, messages, imports, consents, sessions, cases, users")
     return Database(url, tmp_path)
 
 
@@ -66,7 +66,7 @@ def consent(client, url, confirm=CONFIRM, file=PDF):
                              "witness": "Sample Witness", "confirm": confirm})
 
 
-@pytest.mark.parametrize("path", ["/", "/cases/new", "/cases/1", "/audit"])
+@pytest.mark.parametrize("path", ["/cases", "/cases/new", "/cases/1", "/audit"])
 def test_pages_need_login(client, path):
     r = client.get(path, follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, "/login")

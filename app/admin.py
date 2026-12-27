@@ -58,7 +58,8 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
             "(SELECT COUNT(*) FROM ai_runs r JOIN cases c ON c.id = r.case_id WHERE c.org_id = o.id "
             "AND r.engine <> 'local' AND r.created_at >= ?) AS analyses "
             "FROM organisations o ORDER BY o.id", (audit.now()[:7],)).fetchall()]
-        return render(request, "platform.html", user, status, rows=rows, error=error,
+        demos = con.execute("SELECT * FROM demo_requests ORDER BY id DESC LIMIT 100").fetchall()
+        return render(request, "platform.html", user, status, rows=rows, demos=demos, error=error,
                       minimum=security.MIN_PASSWORD)
 
     @routes.get("/platform")
@@ -88,6 +89,15 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
         con.execute("INSERT INTO users (username, pw_hash, role, full_name, must_change, org_id) "
                     "VALUES (?,?,'admin',?,1,?)", (admin, security.hash_password(password), full_name.strip(), org))
         audit.record(con, user["username"], "agency.created", f"{agency} admin={admin}")
+        return RedirectResponse("/platform", 303)
+
+    @routes.post("/platform/demo/{request_id}")
+    def contacted(request_id: int, csrf: str = Form(), user=Owner, con=Db):
+        check_csrf(user, csrf)
+        if not con.execute("UPDATE demo_requests SET handled_by = ? WHERE id = ? RETURNING id",
+                           (user["username"], request_id)).fetchall():
+            raise HTTPException(404, "No such request")
+        audit.record(con, user["username"], "demo.contacted", str(request_id))
         return RedirectResponse("/platform", 303)
 
     @routes.post("/platform/{org_id}/active")

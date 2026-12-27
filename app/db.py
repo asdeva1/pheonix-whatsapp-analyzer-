@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS exports (
   id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), import_id INTEGER NOT NULL REFERENCES imports(id),
   file_name TEXT NOT NULL, sha256 TEXT NOT NULL, size DOUBLE PRECISION NOT NULL, messages INTEGER NOT NULL,
   files TEXT NOT NULL, scope TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS demo_requests (
+  id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
+  phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,
+  created_at TEXT NOT NULL, handled_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);

@@ -178,3 +178,16 @@ blockquote{margin:0 0 8px;padding:8px 14px;background:#fff8eb;border-left:3px so
 div.chat{display:flex;flex-direction:column;gap:10px;border-radius:14px;padding:16px}
 .bubble{scroll-margin-top:16px}.bubble.hit{background:#eef4ff}.bubble.current{border-color:#175cd3}
 .pager{margin:12px 0}.exportbox{margin-top:20px;gap:6px}.card.wide{max-width:none}
+body.site{background:#fff}.site main{max-width:none;padding:0}.site footer{padding:24px;text-align:center}
+.sitebar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:14px max(20px,calc(50% - 570px));background:#101828;color:#fff}
+.sitebar .logo{color:#fff;text-decoration:none}.sitebar .logo b{display:block;font:700 22px 'Space Grotesk',Inter,sans-serif}.sitebar small{color:#98a2b3}
+.links{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.links a{color:#d0d5dd;text-decoration:none}.links a.button{color:#fff}.links a.button.quiet{color:#101828}
+.heroband{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:40px;align-items:center;padding:56px max(20px,calc(50% - 570px));background:#f4f6f8}
+.heroband h1{font-size:40px;line-height:1.15}.lead{font-size:17px;color:#475467}.eyebrow{color:#0a6b5d;font-weight:700}
+.sample{margin:0;background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:20px}.sample figcaption{color:#475467;font-size:12px;margin-bottom:8px}.sample blockquote{margin:10px 0}
+.band{padding:44px max(20px,calc(50% - 570px));scroll-margin-top:8px}.band h2{font-size:26px;margin-top:0}
+.sitesteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:0;list-style-position:inside}.sitesteps li{border:1px solid #e4e7ec;border-radius:12px;padding:16px}.sitesteps span{display:block;color:#475467;margin-top:6px}
+.userpage th{overflow-wrap:normal}
+.featuregrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}.featuregrid article{border:1px solid #e4e7ec;border-radius:14px;padding:20px}.featuregrid svg{color:#0a6b5d}.featuregrid h3{font-size:16px;color:#101828}
+.ticks li{margin:8px 0}#evidence{background:#f4f6f8}
+.demoform{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:760px}.demoform .wide{grid-column:1/-1}.trap{position:absolute;left:-9999px}

@@ -34,7 +34,7 @@ def site(database):  # noqa: F811
         c.post("/account/password", data={"csrf": csrf(c), "current": TEMP, "password": NEW, "repeat": NEW})
         return c
 
-    browser.owner, browser.agency = owner, agency
+    browser.owner, browser.agency, browser.owner_client = owner, agency, owner
     return browser
 
 

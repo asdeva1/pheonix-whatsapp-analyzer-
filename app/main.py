@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users
+from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users, website
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -263,7 +263,14 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         return cases
 
     @app.get("/")
-    def home(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+    def home(request: Request):
+        if not desktop and COOKIE not in request.cookies:   # a visitor, not an examiner whose session ended
+            return render(request, "site.html", values={})
+        user = current_user(request)
+        with database.connect() as con:
+            return dashboard(request, user, con)
+
+    def dashboard(request, user, con):
         cases = case_list(con, user)
         stats = {"open": len(cases), "running": sum(c["active"] for c in cases),
                  "review": sum(c["review"] for c in cases)}
@@ -447,6 +454,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
+    app.include_router(website.router(conn=conn, render=render))
     app.include_router(export.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
                                      load_case=load_case, render=render, pages=pages))
     app.include_router(linked.router(database=database, conn=conn, current_user=current_user,

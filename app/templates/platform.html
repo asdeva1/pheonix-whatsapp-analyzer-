@@ -9,4 +9,7 @@
 <label>Its admin's full name <input name="full_name" maxlength="200"></label>
 <label>Admin username <input name="username" required maxlength="64" autocomplete="off"></label>
 <label>Temporary password (at least {{ minimum }} characters) <input type="password" name="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
-<p class="muted">They must change it at first sign-in.</p><button>{{ icon("plus") }}Add agency</button></form></div>{% endblock %}
+<p class="muted">They must change it at first sign-in.</p><button>{{ icon("plus") }}Add agency</button></form></div><h2>Demo requests</h2><div class="scroll"><table><tr><th>When (UTC)</th><th>Who</th><th>Agency</th><th>Contact</th><th>Message</th><th></th></tr>
+{% for d in demos %}<tr><td>{{ d.created_at }}</td><td>{{ d.name }}<br><span class="muted">{{ d.designation }}</span></td><td>{{ d.agency }}<br><span class="muted">{{ d.city }}</span></td><td>{{ d.email }}<br>{{ d.phone }}</td><td>{{ d.message }}</td>
+<td>{% if d.handled_by %}<span class="muted">Contacted by {{ d.handled_by }}</span>{% else %}<form method="post" action="/platform/demo/{{ d.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Mark contacted</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">No requests yet.</td></tr>{% endfor %}</table></div>{% endblock %}
