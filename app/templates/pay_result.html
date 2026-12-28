@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "credits" %}{% block body %}
+<div class="card center payresult">
+{% if order.status == "paid" %}<h1>Credits added</h1>
+<ol class="flow"><li class="ok">{{ icon("check") }}<b>Payment done</b></li><li class="ok">{{ icon("check") }}<b>Payment received</b></li><li class="ok last">{{ icon("check") }}<b>Credits added</b></li></ol>
+<div class="newbalance">New balance<b>{{ "{:,}".format(before + order.credits) }}</b>{{ "{:,}".format(before) }} before + {{ "{:,}".format(order.credits) }} added</div>
+<div class="actions"><a class="button" href="/cases">Go to my cases</a><a class="button quiet" href="/credits/orders/{{ order.id }}/receipt">Download receipt</a></div>
+<p class="muted">₹{{ total }} · payment ID {{ order.payment_id }} · order {{ order.id }}</p>
+{% elif order.status == "failed" %}<h1>Payment not completed</h1><p>No credits were added. If money left your account, contact Smartclues with order {{ order.id }}.</p>
+<div class="actions"><a class="button" href="/credits">Try again</a><a class="button quiet" href="/credits/orders/{{ order.id }}">Check again</a></div>
+{% elif order.status == "review" %}<h1>Payment being checked</h1><p>The payment does not match this order, so a person at Smartclues will check it. Please do not pay again. Order {{ order.id }}.</p>
+{% else %}<h1>Payment done, waiting to receive it</h1>
+<ol class="flow"><li class="ok">{{ icon("check") }}<b>Payment done</b></li><li class="wait"><i></i><b>Payment received</b></li><li><i></i><b>Credits added</b></li></ol>
+<p>Please do not pay again. This usually takes a few minutes.</p><div class="actions"><a class="button" href="/credits/orders/{{ order.id }}">Check again</a></div>{% endif %}
+</div>{% endblock %}

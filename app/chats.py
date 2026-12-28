@@ -54,7 +54,7 @@ def media_for(con, message_ids: list) -> dict:
     for start in range(0, len(message_ids), 500):
         batch = message_ids[start:start + 500]
         for row in con.execute(
-                f"SELECT message_id, name, mime, size, sha256 FROM media WHERE message_id IN "
+                f"SELECT message_id, name, mime, size, sha256, deleted_at FROM media WHERE message_id IN "
                 f"({','.join('?' * len(batch))})", batch).fetchall():
             found[row["message_id"]] = dict(row) | {"type": row["mime"].split(";")[0]}
     return found

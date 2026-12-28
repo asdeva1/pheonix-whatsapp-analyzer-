@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% set step = "wallets" %}{% block body %}
+<div class="bar"><div><h1>{{ who.full_name or who.username }}</h1><span class="muted">{{ who.username }} · {{ who.agency }} · {{ "{:,}".format(balance) }} credits</span></div><div class="actions"><a class="button quiet" href="/platform/credits">All users</a></div></div>
+<div class="two"><form method="post" action="/platform/users/{{ who.id }}/transfer" class="card"><h2>Record a bank transfer</h2><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Amount received, before GST (₹) <input type="number" name="rupees" min="1" max="1000000" required></label>
+<label>Bank or UPI reference <input name="reference" required maxlength="100"></label><button>Add credits</button>
+<p class="muted">Only after the money has arrived. It is written to the ledger and the audit log, and cannot be removed.</p></form>
+<form method="post" action="/platform/users/{{ who.id }}/plan" class="card"><h2>Monthly plan</h2><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label>Plan <select name="plan">{% for key, p in plans.items() %}<option value="{{ key }}" {% if key == who.plan %}selected{% endif %}>{{ p[0] }}</option>{% endfor %}</select></label><button class="quiet">Set plan</button></form></div>
+<section class="panel"><h2>History</h2><div class="scroll"><table class="rows"><tr><th>When (UTC)</th><th>By</th><th>What</th><th>Credits</th><th>Balance</th></tr>
+{% for r in rows %}<tr><td>{{ r.made_at[:16]|replace("T", " ") }}</td><td>{{ r.made_by or "Phoenix" }}</td><td>{{ r.what }}</td><td>{{ "{:+,}".format(r.amount) }}</td><td>{{ "{:,}".format(r.after) }}</td></tr>
+{% else %}<tr><td colspan="5">Nothing yet.</td></tr>{% endfor %}</table></div></section>{% endblock %}

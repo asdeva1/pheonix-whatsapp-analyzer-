@@ -124,11 +124,11 @@ def files_for(con, ids) -> tuple[list, int]:
     for start in range(0, len(wanted), 500):
         batch = wanted[start:start + 500]
         for row in con.execute(
-                f"SELECT message_id, mime, size, sha256 FROM media WHERE message_id IN "
+                f"SELECT message_id, mime, size, sha256, deleted_at FROM media WHERE message_id IN "
                 f"({','.join('?' * len(batch))}) ORDER BY message_id", batch).fetchall():
             mime = row["mime"].split(";")[0]
             limit = 3_500_000 if mime in IMAGES else 8_000_000 if mime == "application/pdf" else 0
-            if (not row["sha256"] or row["size"] > limit or len(files) >= MAX_FILES_PER_PART
+            if (not row["sha256"] or row["deleted_at"] or row["size"] > limit or len(files) >= MAX_FILES_PER_PART
                     or total + row["size"] > MAX_PART_FILE_BYTES):
                 skipped += 1
                 continue
@@ -386,7 +386,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                       counts=counts, findings=findings,
                       analysis=progress_of(con, running) if running else None, running_run=running,
                       names={c["id"]: c["chat_name"] for c in chats}, only=only, pays=pays,
-                      credit_balance=credits.balance(con, case["org_id"]) if pays else None, excluded_chats=len(out), left=left, limit=limit,
+                      credit_balance=credits.balance(con, user["user_id"]) if pays else None, excluded_chats=len(out), left=left, limit=limit,
                       ahead=ahead_of(con, current) if current and current["status"] == "queued" else 0,
                       latest=progress_of(con, current)["latest"] if current else [])
 
@@ -490,7 +490,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         limit = max(0, limit)
         if pays and mode == "quick":   # what ten credits cover
             limit = min(limit or credits.QUICK_UP_TO, credits.QUICK_UP_TO)
-        if pays and (why := credits.short(con, case["org_id"], credits.QUICK)):
+        if pays and (why := credits.short(con, case["org_id"], user["user_id"], credits.QUICK)):
             return refuse(why)
         if paid and confirm != "yes":   # nothing is read until the examiner has seen the cost
             rows = messages_of(con, case_id, chat)
@@ -516,7 +516,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                           pays=pays, needed=credits.price(mode, len(rows)),
                           prices={"quick": credits.price("quick", 0), "full": credits.price("full", total)},
                           upto=credits.QUICK_UP_TO,
-                          credit_balance=credits.balance(con, case["org_id"]) if pays else None,
+                          credit_balance=credits.balance(con, user["user_id"]) if pays else None,
                           left=max(0, allowed - usage.analyses(con, user["username"])) if allowed else None, allowed=allowed,
                           busy=bool(con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone()))
         db.lock(con)   # two quick clicks must not both take the last analysis
@@ -525,7 +525,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         need = 0
         if pays:
             need = credits.price(mode, len(messages_of(con, case_id, chat)) if mode == "full" else 0)
-            if why := credits.short(con, case["org_id"], need):
+            if why := credits.short(con, case["org_id"], user["user_id"], need):
                 return refuse(why)
         run_id = con.execute(
             "INSERT INTO ai_runs (case_id, chat, question, model, prompt_version, status, created_by, "
@@ -534,7 +534,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             (case_id, chat, text, model.name, PROMPT_VERSION, user["username"], audit.now(), engine, mode,
              json.dumps(words, ensure_ascii=False) if words else "", limit)
         ).fetchall()[0]["id"]
-        if need and not credits.charge(con, case["org_id"], need, f"{mode.capitalize()} analysis · {case['case_ref']}",
+        if need and not credits.charge(con, case["org_id"], user["user_id"], need, f"{mode.capitalize()} analysis · {case['case_ref']}",
                                        f"run:{run_id}", user["username"]):
             raise HTTPException(409, "Not enough credits")
         audit.record(con, user["username"], "ai.asked",

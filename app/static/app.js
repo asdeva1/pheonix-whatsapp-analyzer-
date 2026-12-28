@@ -209,3 +209,33 @@ document.querySelectorAll('[data-reveal]').forEach(button => button.addEventList
   box.type = show ? 'text' : 'password'
   button.setAttribute('aria-pressed', String(show))
 }))
+
+// Buy credits: show what will be charged. The server works out the price again.
+const buy = document.querySelector('form[data-buy]')
+const order = buy && buy.querySelector('.order')
+if (order) {
+  const money = paise => '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const show = () => {
+    const own = Number(buy.amount.value)
+    const pack = buy.querySelector('[name="pack"]:checked')
+    const rupees = own || Number(pack.dataset.rupees)
+    const gst = Number(buy.dataset.gst)
+    const set = (name, value) => { buy.querySelector(`[data-o="${name}"]`).textContent = value }
+    set('credits', (own || Number(pack.dataset.credits)).toLocaleString('en-IN'))
+    set('tax', money(rupees * gst))
+    set('total', money(rupees * (100 + gst)))
+    set('button', `Pay ${money(rupees * (100 + gst))}`)
+    order.hidden = false
+  }
+  buy.addEventListener('input', show)
+  show()
+}
+
+// Deleting media: the button wakes up once the box is ticked and the case number matches.
+const confirmForm = document.querySelector('form[data-confirm]')
+if (confirmForm) {
+  const button = confirmForm.querySelector('button')
+  const show = () => { button.disabled = !(confirmForm.opened.checked && confirmForm.case_ref.value.trim() === confirmForm.dataset.confirm) }
+  confirmForm.addEventListener('input', show)
+  show()
+}

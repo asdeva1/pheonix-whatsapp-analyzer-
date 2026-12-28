@@ -112,7 +112,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, pages
                 listed.append([path, hashlib.sha256(data).hexdigest()])
 
             for message_id, info in known.items():   # one file in memory at a time
-                if not info["sha256"]:
+                if not info["sha256"] or info["deleted_at"]:
                     continue
                 data = bytes(con.execute("SELECT data FROM media WHERE message_id = ?",
                                          (message_id,)).fetchone()["data"])

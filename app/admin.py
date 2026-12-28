@@ -48,12 +48,10 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
         for r in rows:
             r["pays"] = credits.charged(con, r["id"])
             if r["pays"]:
-                r["balance"] = credits.balance(con, r["id"])
-                r["plan"] = con.execute("SELECT plan FROM organisations WHERE id = ?", (r["id"],)).fetchone()["plan"]
-        wanted = con.execute("SELECT t.*, o.name FROM topup_requests t JOIN organisations o ON o.id = t.org_id "
-                             "WHERE t.done_by = '' ORDER BY t.id").fetchall()
+                r["balance"] = int(con.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM credit_ledger "
+                                               "WHERE org_id = ?", (r["id"],)).fetchone()["n"])
         demos = con.execute("SELECT * FROM demo_requests ORDER BY id DESC LIMIT 100").fetchall()
-        return render(request, "platform.html", user, status, rows=rows, demos=demos, error=error, wanted=wanted, plans=credits.PLANS,
+        return render(request, "platform.html", user, status, rows=rows, demos=demos, error=error,
                       minimum=security.MIN_PASSWORD)
 
     @routes.get("/platform")

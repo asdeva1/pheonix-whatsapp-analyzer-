@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "package" %}{% block body %}
+<div class="bar"><div><h1>Export and media</h1><span class="muted">{{ case.case_ref }}</span></div></div>
+<section class="panel"><h2>1 · Export the whole case with media</h2>
+<div class="scroll"><table><tr><th>Chat</th><th>Messages</th><th>Media files on the server</th><th>In the export</th></tr>
+{% for c in chats %}<tr><td>{{ c.chat_name }}</td><td>{{ "{:,}".format(c.messages) }}</td><td>{{ c.media }}</td><td>Yes</td></tr>{% endfor %}
+{% for c in left_out %}<tr><td>{{ c.chat_name }}</td><td>—</td><td>—</td><td>No (excluded), so its media is kept</td></tr>{% endfor %}</table></div>
+<form method="post" action="/cases/{{ case.id }}/package"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button data-busy="Preparing the package…">{{ icon("file") }}Export whole case</button></form>
+{% if export %}<p><b>{{ export.file_name }}</b> · made by {{ export.created_by }} at {{ export.created_at[:16]|replace("T", " ") }} (UTC)<br>SHA-256 <code>{{ export.sha256 }}</code></p>
+<div class="actions"><a class="button quiet" href="/cases/{{ case.id }}/package/{{ export.id }}/download">{{ icon("download") }}Download .zip</a></div>{% endif %}</section>
+<section class="panel"><h2>2 · Delete media from the server (optional)</h2>
+{% if deleted.n %}<p class="done">Media deleted: {{ deleted.n }} file{{ "" if deleted.n == 1 else "s" }} at {{ deleted.at[:16]|replace("T", " ") }} (UTC).</p>{% endif %}
+<p class="muted">Removes the media files of the exported chats, including copies inside stored exports. Messages, findings, reports, hashes and consent stay. Server backups made earlier still hold the files. This cannot be undone.</p>
+{% if not media_files %}<p>There are no media files to delete.</p>
+{% elif not allowed %}<p>Only the person who created this case, or an admin, can delete its media.</p>
+{% elif not ready %}<p class="warnbox">Export the whole case and download it first.</p>
+{% else %}<form method="post" action="/cases/{{ case.id }}/package/delete-media" class="card" data-confirm="{{ case.case_ref }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label class="agree"><input type="checkbox" name="opened" value="yes" required> I have opened the export and stored it safely</label>
+<label>Type the case number <b>{{ case.case_ref }}</b><input name="case_ref" required autocomplete="off"></label>
+<button>{{ icon("cross") }}Delete {{ media_files }} media file{{ "" if media_files == 1 else "s" }}</button></form>{% endif %}</section>{% endblock %}

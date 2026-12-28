@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 CREATE TABLE IF NOT EXISTS topup_requests (
   id {id}, org_id INTEGER NOT NULL REFERENCES organisations(id), rupees INTEGER NOT NULL,
   credits INTEGER NOT NULL, asked_by TEXT NOT NULL, asked_at TEXT NOT NULL, done_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS case_exports (
+  id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), file_name TEXT NOT NULL, sha256 TEXT NOT NULL,
+  size DOUBLE PRECISION NOT NULL, chat_ids TEXT NOT NULL, media_ids TEXT NOT NULL, created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL, downloaded_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS payment_orders (
+  id {id}, user_id INTEGER NOT NULL REFERENCES users(id), org_id INTEGER NOT NULL REFERENCES organisations(id),
+  rupees INTEGER NOT NULL, total_paise INTEGER NOT NULL, credits INTEGER NOT NULL, method TEXT NOT NULL,
+  reference TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', payment_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT NOT NULL DEFAULT '', made_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS demo_requests (
   id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
   phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,
@@ -116,8 +125,13 @@ NEW_COLUMNS = {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
         "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",
         "reset_requested": "TEXT NOT NULL DEFAULT ''", "reset_note": "TEXT NOT NULL DEFAULT ''", "email": "TEXT NOT NULL DEFAULT ''",
-        "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0"},
+        "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0",
+        "plan": "TEXT NOT NULL DEFAULT 'payg'", "granted_month": "TEXT NOT NULL DEFAULT ''"},
     "cases": {"org_id": "INTEGER NOT NULL DEFAULT 1"},
+    "credit_ledger": {"user_id": "INTEGER NOT NULL DEFAULT 0", "prev_hash": "TEXT NOT NULL DEFAULT ''",
+                      "hash": "TEXT NOT NULL DEFAULT ''"},
+    "topup_requests": {"user_id": "INTEGER NOT NULL DEFAULT 0"},
+    "media": {"deleted_at": "TEXT NOT NULL DEFAULT ''"},
     "sessions": {"remember_until": "DOUBLE PRECISION NOT NULL DEFAULT 0"},
     "ai_runs": {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
@@ -136,6 +150,23 @@ FIRST_PLATFORM = ("UPDATE users SET platform = 1 WHERE id = (SELECT MIN(id) FROM
                   "AND org_id = 1) AND NOT EXISTS (SELECT 1 FROM users WHERE platform = 1)")
 # A case number is unique inside one agency, not across the service.
 ONE_EMAIL = "CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email <> ''"
+ONE_PAYMENT = "CREATE UNIQUE INDEX IF NOT EXISTS orders_payment ON payment_orders (payment_id) WHERE payment_id <> ''"
+# Ledger entries are written once. The only change allowed is sealing an entry from before entries were hashed.
+SQLITE_LEDGER_GUARDS = """
+CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON credit_ledger WHEN OLD.hash <> ''
+  BEGIN SELECT RAISE(ABORT, 'credit ledger is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON credit_ledger
+  BEGIN SELECT RAISE(ABORT, 'credit ledger is append-only'); END;
+"""
+POSTGRES_LEDGER_GUARDS = """
+CREATE OR REPLACE FUNCTION ledger_readonly() RETURNS trigger LANGUAGE plpgsql AS
+  $$ BEGIN
+    IF TG_OP = 'DELETE' OR OLD.hash <> '' THEN RAISE EXCEPTION 'credit ledger is append-only'; END IF;
+    RETURN NEW;
+  END $$;
+CREATE OR REPLACE TRIGGER ledger_guard BEFORE UPDATE OR DELETE ON credit_ledger
+  FOR EACH ROW EXECUTE FUNCTION ledger_readonly();
+"""
 CASE_REFS = "CREATE UNIQUE INDEX IF NOT EXISTS cases_by_org_ref ON cases (org_id, case_ref)"
 
 POSTGRES_GUARDS = """
@@ -217,6 +248,10 @@ class Database:
                     for name, kind in columns.items():
                         if name not in have:
                             con.raw.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                if not con.execute("SELECT 1 AS x FROM pg_trigger WHERE tgname = 'ledger_guard' "
+                                   "AND tgrelid = 'credit_ledger'::regclass").fetchone():
+                    con.raw.execute(POSTGRES_LEDGER_GUARDS)
+                con.execute(ONE_PAYMENT)
                 con.raw.execute("ALTER TABLE cases DROP CONSTRAINT IF EXISTS cases_case_ref_key")
                 for statement in (CASE_REFS, ONE_EMAIL, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
                     con.execute(statement)
@@ -233,6 +268,8 @@ class Database:
                         con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         self._unique_per_agency()
         with self.connect() as con:
+            con.executescript(SQLITE_LEDGER_GUARDS)
+            con.execute(ONE_PAYMENT)
             for statement in (CASE_REFS, ONE_EMAIL, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
                 con.execute(statement)
 

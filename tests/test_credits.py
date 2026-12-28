@@ -1,4 +1,6 @@
 """Prepaid credits for agencies other than the one that runs the service. Synthetic data only."""
+from itertools import count as counter
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -10,6 +12,7 @@ from test_ai import FakeModel, ask
 from test_app import PASSWORD, consent, count, csrf, database, make_case  # noqa: F401
 from test_chats import upload
 
+_refs = counter(1)
 TEMP, NEW = "temporary-synthetic-pass", "chosen-synthetic-pass"
 
 
@@ -42,14 +45,14 @@ def site(database, cloud):  # noqa: F811
     return owner, north
 
 
-def give(owner, amount):
-    return owner.post("/platform/2/credits", data={"csrf": csrf(owner), "credits": amount, "note": "UPI"},
-                      follow_redirects=False)
+def give(owner, amount, user=2):
+    return owner.post(f"/platform/users/{user}/transfer", follow_redirects=False,
+                      data={"csrf": csrf(owner), "rupees": amount, "reference": f"UPI {next(_refs)}"})
 
 
-def balance(c, org=2):
+def balance(c, user=2):
     with c.database.connect() as con:
-        return credits.balance(con, org)
+        return credits.balance(con, user)
 
 
 def ready(c, ref="FIR-001"):
@@ -112,7 +115,7 @@ def test_an_analysis_that_read_nothing_gives_the_credits_back(site, cloud):
 
 def test_monthly_credits_are_used_first_and_do_not_pile_up(site, monkeypatch):
     owner, north = site
-    owner.post("/platform/2/plan", data={"csrf": csrf(owner), "plan": "team"})
+    owner.post("/platform/users/2/plan", data={"csrf": csrf(owner), "plan": "team"})
     give(owner, 100)
     assert balance(north) == 3100
     make_case(north, case_ref="FIR-001")
@@ -126,7 +129,7 @@ def test_only_the_owner_adds_credits_and_an_admin_can_ask(site):
     owner, north = site
     assert give(north, 500).status_code == 403
     north.post("/credits/request", data={"csrf": csrf(north), "pack": "1"})
-    assert "2,200" in owner.get("/platform").text
+    assert "2,200" in owner.get("/platform/credits").text
     owner.post("/platform/requests/1", data={"csrf": csrf(owner)})
     assert balance(north) == 2200
     assert owner.post("/platform/requests/1", data={"csrf": csrf(owner)}).status_code == 404

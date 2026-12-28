@@ -118,18 +118,18 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
             return page(request, user, con, case, consent, run, status=400,
                         error="Too much evidence for one report. Reject the weaker findings or ask a narrower question.")
         ref = f"report:{run}:{secrets.token_hex(4)}"
-        if level == "deep" and not credits.charge(con, case["org_id"], credits.DEEP_REPORT,
+        if level == "deep" and not credits.charge(con, case["org_id"], user["user_id"], credits.DEEP_REPORT,
                                                     f"Deep report · {case['case_ref']}", ref, user["username"]):
             return page(request, user, con, case, consent, run, status=402,
-                        error=credits.short(con, case["org_id"], credits.DEEP_REPORT))
+                        error=credits.short(con, case["org_id"], user["user_id"], credits.DEEP_REPORT))
         con.commit()   # the model can take a while; do not hold a transaction open
         try:
             body = writeup.clean(model.ask(writeup.SYSTEM, text, writeup.SCHEMA), findings)
         except LLMError as problem:
-            credits.give_back(con, case["org_id"], ref, "Report was not written, returned")
+            credits.give_back(con, ref, "Report was not written, returned")
             return page(request, user, con, case, consent, run, status=502, error=engines.clean(str(problem)))
         except Exception:
-            credits.give_back(con, case["org_id"], ref, "Report was not written, returned")
+            credits.give_back(con, ref, "Report was not written, returned")
             con.commit()   # the error below would undo it
             raise
         con.execute("DELETE FROM ai_reports WHERE run_id = ?", (run,))

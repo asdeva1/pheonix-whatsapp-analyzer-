@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% set step = "wallets" %}{% block body %}
+<div class="bar"><div><h1>User credits</h1><span class="muted">View only. Credits can be spent only by the person who holds them.</span></div></div>
+<div class="stats"><div{% if not intact %} class="warn"{% endif %}>Ledger check<b>{{ "intact" if intact else "CHANGED" }}</b>{{ "Every entry matches its hash" if intact else "An entry was altered. Restore from a backup and investigate." }}</div>
+<div{% if sold != credited %} class="warn"{% endif %}>Payments vs credits<b>{{ "{:,}".format(sold) }} / {{ "{:,}".format(credited) }}</b>credits paid for / credits given</div>
+<div{% if review %} class="warn"{% endif %}>Needs review<b>{{ review|length }}</b>{{ review|length }} payment{{ "" if review|length == 1 else "s" }} to review</div></div>
+{% if review %}<section class="panel"><h2>Payments to review</h2><table><tr><th>Order</th><th>User</th><th>Expected</th><th>Gateway said</th></tr>
+{% for p in review %}<tr><td>{{ p.id }}</td><td>{{ p.username }}</td><td>₹{{ "{:,.2f}".format(p.total_paise / 100) }} · {{ "{:,}".format(p.credits) }} credits</td><td>{{ p.reference }}</td></tr>{% endfor %}</table></section>{% endif %}
+{% if wanted %}<h2>Top-up requests</h2><div class="scroll"><table><tr><th>User</th><th>Agency</th><th>Credits</th><th>Amount before GST</th><th></th></tr>
+{% for w in wanted %}<tr><td>{{ w.username }}</td><td>{{ w.name }}</td><td>{{ "{:,}".format(w.credits) }}</td><td>₹{{ "{:,}".format(w.rupees) }}</td>
+<td><form method="post" action="/platform/requests/{{ w.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Payment received, add credits</button></form></td></tr>{% endfor %}</table></div>{% endif %}
+<div class="scroll"><table class="rows"><tr><th>User</th><th>Agency</th><th>Balance</th><th>Bought</th><th>Used this month</th><th>Last payment</th><th></th></tr>
+{% for p in people %}<tr><td><b>{{ p.full_name or p.username }}</b><br><span class="muted">{{ p.username }}</span></td><td>{{ p.agency }}</td><td>{{ "{:,}".format(p.balance) }}</td><td>{{ "{:,}".format(p.bought) }}</td><td>{{ "{:,}".format(p.used) }}</td><td>{{ p.last[:10] if p.last else "—" }}</td><td><a href="/platform/users/{{ p.id }}/credits">History · record a bank transfer</a></td></tr>
+{% else %}<tr><td colspan="7">No paying users yet.</td></tr>{% endfor %}</table></div>{% endblock %}

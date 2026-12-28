@@ -125,7 +125,7 @@ def test_history_shows_what_was_paid(site):
     north.post("/credits/request", data={"csrf": csrf(north), "pack": "1"})
     owner.post("/platform/requests/1", data={"csrf": csrf(owner)})
     page = north.get("/credits").text
-    assert "Paid" in page and "₹2,000" in page and "+2,200" in page and "Bought this year" in page
+    assert "Paid" in page and "₹2,000" in page and "+2,200" in page and "Locked to" in page
 
 
 def test_monthly_use_is_drawn_without_inline_styles(site):

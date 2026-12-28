@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import admin, ai, audit, chats, db, export, linked, report, security, signup, triggers, usage, users, website
-from . import engines, credits, excluded, reset
+from . import engines, credits, excluded, package, payments, reset
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -83,7 +83,7 @@ def setup_app(message: str) -> FastAPI:
 
 
 def create_app(database: Database | None = None, connector=None, llm=None, launch=None,
-               desktop=False, claude=None, writer=None) -> FastAPI:
+               desktop=False, claude=None, writer=None, pay=None) -> FastAPI:
     """desktop: one PC, local address only, first account created in the browser."""
     database = database or Database.from_env()
     connector = connector or Connector.from_env()
@@ -92,6 +92,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     claude = claude or Claude.from_env()
     database.init()
     create_first_user(database)
+    with database.connect() as con:
+        credits.migrate(con)
+    pay = pay or payments.Gateway.from_env()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
@@ -124,7 +127,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                 if session["platform"]:   # for the badges in the menu
                     session |= {"signups": signup.waiting_to_verify(con), "resets": reset.waiting(con)}
                 elif not request.url.path.endswith("/progress") and credits.charged(con, session["org_id"]):
-                    session["balance"] = credits.balance(con, session["org_id"])
+                    session["balance"] = credits.balance(con, session["user_id"])
         if not session:
             raise NotSignedIn
         if session["must_change"] and request.url.path not in ("/account", "/account/password", "/logout"):
@@ -310,9 +313,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                  "left": max(0, limit - done) if limit else None}
         months = []
         if pays:
-            stats["used"] = credits.used_this_month(con, user["org_id"])
-            stats["balance"] = credits.balance(con, user["org_id"])
-            used = credits.by_month(con, user["org_id"])
+            stats["used"] = credits.used_this_month(con, user["user_id"])
+            stats["balance"] = credits.balance(con, user["user_id"])
+            used = credits.by_month(con, user["user_id"])
             top = max(n for _, n in used) or 1
             months = [{"name": date(int(m[:4]), int(m[5:]), 1).strftime("%b"), "used": n,
                        "x": 14 + i * 56, "h": max(2, round(n / top * 140))} for i, (m, n) in enumerate(used)]
@@ -348,7 +351,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):
         with database.connect() as con:
-            balance = credits.balance(con, user["org_id"]) if credits.charged(con, user["org_id"]) else None
+            balance = credits.balance(con, user["user_id"]) if credits.charged(con, user["org_id"]) else None
         return render(request, "new_case.html", user, values={}, balance=balance, price=credits.CASE)
 
     @app.post("/cases")
@@ -370,9 +373,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             error = "The date range ends before it starts."
         if not error:
             db.lock(con)
-            if why := credits.short(con, user["org_id"], credits.CASE):
+            if why := credits.short(con, user["org_id"], user["user_id"], credits.CASE):
                 return render(request, "new_case.html", user, 402, values=values, error=why, price=credits.CASE,
-                              balance=credits.balance(con, user["org_id"]))
+                              balance=credits.balance(con, user["user_id"]))
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
                        "created_by": user["username"], "created_at": audit.now(), "org_id": user["org_id"]}
             row = con.execute(
@@ -381,13 +384,13 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             if not row:
                 error = "That case ID already exists."
             else:
-                if not credits.charge(con, user["org_id"], credits.CASE, f"Case opened · {values['case_ref']}",
+                if not credits.charge(con, user["org_id"], user["user_id"], credits.CASE, f"Case opened · {values['case_ref']}",
                                       f"case:{row['id']}", user["username"]):
                     raise HTTPException(409, "Not enough credits")
                 audit.record(con, user["username"], "case.created", values["case_ref"])
                 return RedirectResponse(f"/cases/{row['id']}", 303)
         return render(request, "new_case.html", user, 400, values=values, error=error, price=credits.CASE,
-                      balance=credits.balance(con, user["org_id"]) if credits.charged(con, user["org_id"]) else None)
+                      balance=credits.balance(con, user["user_id"]) if credits.charged(con, user["org_id"]) else None)
 
     def load_case(con, case_id: int, user):
         """Every case page comes through here. A case the user may not see looks like no case."""
@@ -526,10 +529,12 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.include_router(signup.router(conn=conn, owner_user=owner_user, check_csrf=check_csrf, render=render))
     app.include_router(excluded.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                        load_case=load_case, render=render))
-    app.include_router(credits.router(conn=conn, current_user=current_user, admin_user=admin_user,
-                                      owner_user=owner_user, check_csrf=check_csrf, render=render))
+    app.include_router(credits.router(conn=conn, current_user=current_user, owner_user=owner_user,
+                                      check_csrf=check_csrf, render=render, gateway=pay))
     app.include_router(export.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
                                      load_case=load_case, render=render, pages=pages))
+    app.include_router(package.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
+                                      load_case=load_case, render=render, pages=pages))
     app.include_router(linked.router(database=database, conn=conn, current_user=current_user,
                                      check_csrf=check_csrf, load_case=load_case, render=render,
                                      connector=connector, launch=launch or ai.in_background))

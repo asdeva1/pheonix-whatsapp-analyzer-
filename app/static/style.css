@@ -311,3 +311,18 @@ body.signin.welcome{background:#eaf4fb}body.signin.welcome main{max-width:none;b
 .si .signbox .main,.si .signbox .make{box-sizing:border-box;width:100%;max-width:348px;font:600 13px Poppins,Inter,sans-serif;border:0;border-radius:8px;box-shadow:none;background-image:none}
 .si .signbox button.main.main{background:#075985}.si .signbox .make{background:#c2500a}
 @media (prefers-reduced-motion:reduce){.lp .art *,.lp li,.lp article{animation:none!important;transition:none!important;transform:none!important}}
+.stats b.who{font-size:20px;overflow-wrap:anywhere}
+.packs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:12px}
+.pack{position:relative;margin:0}.pack input{position:absolute;opacity:0}
+.pack span{display:block;border:2px solid #e4e7ec;border-radius:14px;padding:12px;background:#fff;cursor:pointer}.pack b{display:block;font-size:22px;color:#0f2a44}.pack small{display:block;color:#475467}
+.pack input:checked+span{border-color:#0369a1;background:#e0f2fe}.pack input:focus-visible+span{outline:3px solid #c2500a}
+.agree{display:flex;flex-direction:row;gap:8px;align-items:center;text-align:left}.agree input{width:auto}
+.payresult{max-width:640px}
+.flow{list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+.flow li{display:flex;flex-direction:column;align-items:center;gap:6px;color:#667085}.flow li .icon,.flow li i{box-sizing:border-box;width:44px;height:44px;border-radius:50%;padding:10px;border:2px solid #d5dce6}
+.flow li.ok{color:#0f2a44;animation:arrive .5s ease both}.flow li.ok .icon{color:#fff;background:#0369a1;border-color:#0369a1}
+.flow li.ok:nth-child(2){animation-delay:.5s}.flow li.ok:nth-child(3){animation-delay:1s}.flow li.last .icon{background:#c2500a;border-color:#c2500a}
+.flow li.wait i{border-color:#0369a1;border-top-color:transparent;animation:spin 1s linear infinite}
+@keyframes arrive{from{opacity:0;transform:translateY(8px)}}@keyframes spin{to{transform:rotate(360deg)}}
+.newbalance{background:#0f2a44;color:#e0f2fe;border-radius:14px;padding:16px 28px}.newbalance b{display:block;color:#fff;font-size:42px}
+@media (prefers-reduced-motion:reduce){.flow li.ok,.flow li.wait i{animation:none}}

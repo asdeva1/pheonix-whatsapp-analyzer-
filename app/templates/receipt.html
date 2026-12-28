@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% set step = "credits" %}{% block body %}
+<div class="bar noprint"><h1>Receipt</h1><div class="actions"><a class="button quiet" href="/credits">Back to credits</a></div></div>
+<div class="card wide"><h2>Payment receipt {{ order.id }}</h2><p>Smartclues Technologies LLP</p><table>
+<tr><td>Paid by</td><td>{{ user.full_name or user.username }} · {{ user.org_name }}</td></tr><tr><td>Date (UTC)</td><td>{{ order.paid_at[:16]|replace("T", " ") }}</td></tr>
+<tr><td>Credits</td><td>{{ "{:,}".format(order.credits) }}</td></tr><tr><td>Price</td><td>₹{{ "{:,}".format(order.rupees) }}</td></tr><tr><td>GST {{ gst }}%</td><td>₹{{ tax }}</td></tr><tr><th>Total</th><th>₹{{ total }}</th></tr>
+<tr><td>Payment reference</td><td>{{ order.payment_id or order.reference }}</td></tr></table>
+<p class="muted">This is a payment receipt, not a GST tax invoice. Use your browser's Print to save it as a PDF.</p></div>{% endblock %}

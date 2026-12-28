@@ -196,7 +196,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, conne
     def saved(con, case_id):
         """Media messages from the linked device, and what has been recorded for them so far."""
         return con.execute(
-            "SELECT COUNT(*) AS total, COUNT(md.message_id) AS done, COUNT(md.data) AS copied, "
+            "SELECT COUNT(*) AS total, COUNT(md.message_id) AS done, COUNT(CASE WHEN md.sha256 <> '' THEN 1 END) AS copied, "
             "COALESCE(SUM(md.size), 0) AS bytes FROM messages m JOIN imports i ON i.id = m.import_id "
             "LEFT JOIN media md ON md.message_id = m.id "
             "WHERE m.case_id = ? AND i.date_order = 'linked' AND m.kind = 'media'", (case_id,)).fetchone()
