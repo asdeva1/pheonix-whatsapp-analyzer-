@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import ai, audit, credits, db, security, usage
+from . import ai, audit, credits, db, security, signup, usage
 
 
 def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> APIRouter:
@@ -20,9 +20,9 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
     @routes.post("/forgot")
     def forgot(request: Request, username: str = Form(), con=Db):
         # The reply is the same for any name. Only the first request is recorded, so it cannot flood the log.
-        name = username.strip()[:64]
-        if con.execute("UPDATE users SET reset_requested = ? WHERE username = ? AND active = 1 "
-                       "AND reset_requested = '' RETURNING id", (audit.now(), name)).fetchall():
+        name = username.strip()[:signup.MAX_EMAIL]
+        if con.execute("UPDATE users SET reset_requested = ? WHERE (username = ? OR (email <> '' AND email = ?)) "
+                       "AND active = 1 AND reset_requested = '' RETURNING id", (audit.now(), name, name.lower())).fetchall():
             audit.record(con, name, "password.reset_requested")
         return render(request, "forgot.html", sent=True)
 
@@ -85,7 +85,7 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
             error = "That agency already exists."
         elif not 0 < len(admin) <= 64 or "/" in admin or len(full_name) > 200:
             error = "Username: 1 to 64 characters, without /."
-        elif con.execute("SELECT id FROM users WHERE username = ?", (admin,)).fetchone():
+        elif signup.taken(con, admin):
             error = "That username already exists."
         elif len(password) < security.MIN_PASSWORD:
             error = f"The password needs at least {security.MIN_PASSWORD} characters."

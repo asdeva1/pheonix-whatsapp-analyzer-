@@ -201,3 +201,10 @@ td button { white-space: nowrap; }
 .track li{border-top:5px solid #e4e7ec;border-radius:3px;padding-top:4px;font-size:11px;color:#667085}
 .track li.done{border-color:#0a6b5d;color:#0a5a4e;font-weight:600;background:none;padding:4px 0 0;border-radius:3px}.track li.now{border-color:#dc8b17;color:#7a4300;font-weight:600}
 @media (max-width:1100px){.caserow{grid-template-columns:1fr 1fr}}@media (max-width:640px){.caserow{grid-template-columns:1fr}}
+.card.register{box-sizing:border-box;width:min(680px,100%);max-width:680px;margin:24px auto}.register .mark{color:#0a6b5d}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+body.signin main:has(.register){max-width:760px}
+.trap{position:absolute;left:-9999px}
+.bignumber{font-size:32px;font-weight:700;text-decoration:none}
+.badge{margin-left:auto;background:#fdb022;color:#101828;border-radius:99px;padding:1px 8px;font-size:12px}
+.verify{text-align:left;align-self:stretch;line-height:1.5}.verify li{margin-bottom:12px}.verify li.now{color:#8a4b00}.verify li.ok{color:#06594e}

@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<div class="card register center"><h1>Wait for verification</h1>
+<p class="muted">Your details reached Smartclues. We will call {% if ending %}the number ending <b>{{ ending }}</b>{% else %}you{% endif %}.</p>
+<ol class="verify"><li class="ok"><b>Details submitted</b></li><li class="now"><b>Phone verification</b><br><span class="muted">Keep your phone reachable</span></li><li><b>Account activated</b><br><span class="muted">Then sign in with your email and password</span></li></ol>
+<p class="warnbox">We never ask for your password or an OTP on the call. Do not share them with anyone.</p>
+<a class="button quiet" href="/login">Back to sign in</a></div>{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% set step = "signups" %}{% block body %}
+<p><a href="/platform/signups">← Back to the list</a></p><h1>{{ "Verify and activate" if open else "Sign-up request" }}</h1>
+<div class="two"><div class="card"><span class="muted">Call this number</span><a class="bignumber" href="tel:{{ row.phone|replace(' ', '') }}">{{ row.phone }}</a>
+<span class="pill{{ ' wait' if row.status == 'waiting' else '' }}">{{ tabs[row.status] }}</span>
+<h2>Details given</h2><dl><dt>First name</dt><dd>{{ row.first_name }}</dd><dt>Last name</dt><dd>{{ row.last_name }}</dd><dt>Designation</dt><dd>{{ row.designation }}</dd><dt>Department</dt><dd>{{ row.department }}</dd><dt>State</dt><dd>{{ row.state }}</dd><dt>Zonal / District</dt><dd>{{ row.district }}</dd><dt>Email (sign-in name)</dt><dd>{{ row.email }}</dd><dt>Registered (UTC)</dt><dd>{{ row.created_at[:16]|replace("T", " ") }}</dd></dl></div>
+{% if open %}<form method="post" action="/platform/signups/{{ row.id }}" class="card"><h2>During the call</h2><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% for key, text in checks.items() %}<label class="check"><input type="checkbox" name="checks" value="{{ key }}" {% if key in ticked %}checked{% endif %}> {{ text }}</label>{% endfor %}
+<label>Call notes <textarea name="notes" rows="3" maxlength="2000" placeholder="Who you spoke to, and the office number used">{{ notes }}</textarea></label>
+<label>Agency <select name="agency"><option value="new">{{ "From department: " ~ row.department }}</option>{% for a in agencies %}<option value="{{ a.id }}" {% if a.id == same %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+<label>Role <select name="role">{% for key, name in roles.items() %}<option value="{{ key }}" {% if key == ("examiner" if same else "admin") %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label>Reason, only if rejecting <input name="reason" maxlength="500"></label>
+<p class="actions"><button name="action" value="activate">Activate account</button><button class="quiet" name="action" value="not_answered">Call not answered</button><button class="quiet" name="action" value="reject">Reject</button></p>
+<p class="muted">Activate works only when all four checks are ticked. Your name, the time and your notes are kept.</p></form>
+{% else %}<div class="card"><h2>Decision</h2><p>{{ tabs[row.status] }} by {{ row.decided_by }} at {{ row.decided_at[:16]|replace("T", " ") }} (UTC)</p>{% if row.reason %}<p>Reason: {{ row.reason }}</p>{% endif %}<p class="muted">{{ row.notes }}</p></div>{% endif %}</div>{% endblock %}

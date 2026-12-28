@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users, website
+from . import admin, ai, audit, chats, db, export, linked, report, security, signup, triggers, usage, users, website
 from . import engines, credits, excluded
 from .connector import Connector
 from .cli import create_user
@@ -117,6 +117,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def current_user(request: Request):
         with database.connect() as con:
             session = security.load_session(con, request.cookies.get(COOKIE))
+            if session and session["platform"]:   # for the badge in the menu
+                session = dict(session) | {"signups": signup.waiting_to_verify(con)}
         if not session:
             raise NotSignedIn
         if session["must_change"] and request.url.path not in ("/account", "/account/password", "/logout"):
@@ -205,22 +207,26 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
         db.lock(con)  # count concurrent guesses one at a time
         user = con.execute("SELECT u.*, o.active AS org_active FROM users u JOIN organisations o "
-                           "ON o.id = u.org_id WHERE username = ?", (username,)).fetchone()
+                           "ON o.id = u.org_id WHERE username = ? OR (u.email <> '' AND u.email = ?) "
+                           "ORDER BY CASE WHEN username = ? THEN 0 ELSE 1 END LIMIT 1",
+                           (username, username.strip().lower(), username)).fetchone()
         locked = bool(user) and (user["locked_until"] > time.time() or not user["active"]
                                  or not user["org_active"])
         good = security.check_password(password, user["pw_hash"] if user else security.DUMMY_HASH)
+        if not user and signup.pending(con, username, password):   # right password, not yet verified
+            return render(request, "waiting.html")
         if not user or locked or not good:
             if user and not locked:
                 failed = user["failed"] + 1
                 until = time.time() + security.LOCK_SECONDS if failed >= security.MAX_FAILURES else 0
                 con.execute("UPDATE users SET failed = ?, locked_until = ? WHERE id = ?",
                             (0 if until else failed, until, user["id"]))
-            audit.record(con, username[:64], "login.failed")
+            audit.record(con, username[:signup.MAX_EMAIL], "login.failed")
             return render(request, "login.html", status=401,
                           error="Sign-in failed. After 5 wrong tries the account locks for 15 minutes.")
         con.execute("UPDATE users SET failed = 0, locked_until = 0, reset_requested = '' WHERE id = ?", (user["id"],))
         token = security.create_session(con, user["id"])
-        audit.record(con, username, "login.ok")
+        audit.record(con, user["username"], "login.ok")
         response = RedirectResponse("/", 303)
         response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="strict", path="/")
         return response
@@ -470,13 +476,14 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def audit_page(request: Request, user=Depends(admin_user), con=Depends(conn, scope="function")):
         # the chain is one for the whole server; each agency reads only what its own people did
         rows = con.execute("SELECT * FROM audit WHERE actor IN (SELECT username FROM users WHERE org_id = ?) "
-                           "OR (? = 1 AND actor IN ('setup', 'cli')) ORDER BY seq DESC LIMIT 200",
+                           "OR (? = 1 AND actor IN ('setup', 'cli', 'signup')) ORDER BY seq DESC LIMIT 200",
                            (user["org_id"], user["org_id"])).fetchall()
         return render(request, "audit.html", user, rows=rows, intact=audit.verify(con))
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
     app.include_router(website.router(conn=conn, render=render))
+    app.include_router(signup.router(conn=conn, owner_user=owner_user, check_csrf=check_csrf, render=render))
     app.include_router(excluded.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                        load_case=load_case, render=render))
     app.include_router(credits.router(conn=conn, current_user=current_user, admin_user=admin_user,

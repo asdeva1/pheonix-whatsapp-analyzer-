@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% set step = "signups" %}{% block body %}
+<div class="bar"><div><h1>Verification</h1><span class="muted">New sign-ups waiting for your phone call</span></div>
+<form method="get" action="/platform/signups" class="search" role="search"><input type="hidden" name="show" value="{{ show }}"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search name, number, email or department" placeholder="Name, number, email or department"><button class="quiet">Search</button></form></div>
+<div class="stats"><div>Waiting for a call<b>{{ counts.waiting }}</b></div><div>Call not answered<b>{{ counts.not_answered }}</b></div><div>Activated<b>{{ counts.activated }}</b></div><div>Rejected<b>{{ counts.rejected }}</b></div></div>
+<p class="actions">{% for key, name in tabs.items() %}<a class="button{{ '' if key == show else ' quiet' }}" href="/platform/signups?show={{ key }}">{{ name }}</a>{% endfor %}</p>
+<div class="scroll"><table><tr><th>Applicant</th><th>Department</th><th>State · District</th><th>Contact</th><th>Registered (UTC)</th><th>Status</th><th></th></tr>
+{% for r in rows %}<tr><td><b>{{ r.first_name }} {{ r.last_name }}</b><br><span class="muted">{{ r.designation }}</span></td><td>{{ r.department }}</td><td>{{ r.state }} · {{ r.district }}</td><td>{{ r.phone }}<br><span class="muted">{{ r.email }}</span></td><td>{{ r.created_at[:16]|replace("T", " ") }}</td>
+<td><span class="pill{{ ' wait' if r.status == 'waiting' else (' idle' if r.status != 'activated' else '') }}">{{ tabs[r.status] }}</span></td>
+<td><a class="button{{ '' if r.status == 'waiting' else ' quiet' }}" href="/platform/signups/{{ r.id }}">{{ "Call and verify" if r.status in ("waiting", "not_answered") else "View" }}</a></td></tr>
+{% else %}<tr><td colspan="7">Nothing here.</td></tr>{% endfor %}</table></div>{% endblock %}

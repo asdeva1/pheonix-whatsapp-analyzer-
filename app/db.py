@@ -86,6 +86,14 @@ CREATE TABLE IF NOT EXISTS demo_requests (
   id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
   phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,
   created_at TEXT NOT NULL, handled_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS registrations (
+  id {id}, first_name TEXT NOT NULL, last_name TEXT NOT NULL, designation TEXT NOT NULL,
+  department TEXT NOT NULL, state TEXT NOT NULL, district TEXT NOT NULL, phone TEXT NOT NULL,
+  email TEXT NOT NULL, pw_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting',
+  failed INTEGER NOT NULL DEFAULT 0, locked_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', created DOUBLE PRECISION NOT NULL,
+  created_at TEXT NOT NULL, decided_by TEXT NOT NULL DEFAULT '', decided_at TEXT NOT NULL DEFAULT '',
+  user_id INTEGER REFERENCES users(id));
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -104,7 +112,7 @@ NEW_COLUMNS = {
     "users": {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
         "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",
-        "reset_requested": "TEXT NOT NULL DEFAULT ''",
+        "reset_requested": "TEXT NOT NULL DEFAULT ''", "email": "TEXT NOT NULL DEFAULT ''",
         "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0"},
     "cases": {"org_id": "INTEGER NOT NULL DEFAULT 1"},
     "ai_runs": {
@@ -123,6 +131,7 @@ FIRST_ORG = ("INSERT INTO organisations (name) SELECT 'Smartclues Technologies L
 FIRST_PLATFORM = ("UPDATE users SET platform = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin' "
                   "AND org_id = 1) AND NOT EXISTS (SELECT 1 FROM users WHERE platform = 1)")
 # A case number is unique inside one agency, not across the service.
+ONE_EMAIL = "CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email <> ''"
 CASE_REFS = "CREATE UNIQUE INDEX IF NOT EXISTS cases_by_org_ref ON cases (org_id, case_ref)"
 
 POSTGRES_GUARDS = """
@@ -205,7 +214,7 @@ class Database:
                         if name not in have:
                             con.raw.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                 con.raw.execute("ALTER TABLE cases DROP CONSTRAINT IF EXISTS cases_case_ref_key")
-                for statement in (CASE_REFS, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
+                for statement in (CASE_REFS, ONE_EMAIL, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
                     con.execute(statement)
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -220,7 +229,7 @@ class Database:
                         con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         self._unique_per_agency()
         with self.connect() as con:
-            for statement in (CASE_REFS, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
+            for statement in (CASE_REFS, ONE_EMAIL, FIRST_ADMIN, FIRST_ORG, FIRST_PLATFORM):
                 con.execute(statement)
 
     def _unique_per_agency(self) -> None:
