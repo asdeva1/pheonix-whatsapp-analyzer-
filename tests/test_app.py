@@ -194,3 +194,10 @@ def test_entry_point_assigns_app_at_top_level():
     tree = ast.parse((Path(__file__).parents[1] / "index.py").read_text())
     assert any(isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "app" for t in node.targets)
                for node in tree.body)
+
+
+def person(name="ravi", **over):
+    """What the Create user panel sends. The email is what they sign in with."""
+    return {"first_name": "Ravi", "last_name": "K", "designation": "Sub Inspector", "department": "Sample Police",
+            "state": "Telangana", "district": "Hyderabad", "phone": "9000000002",
+            "email": f"{name}@department.example", "role": "examiner"} | over

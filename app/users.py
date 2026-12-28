@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, security, usage
+from . import audit, db, security, signup, usage
 from .cli import create_user
 
 ROLES = ("examiner", "admin")
@@ -16,16 +16,24 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
     User = Depends(current_user)
     Admin = Depends(admin_user)
 
-    def users_page(request, user, con, status=200, error=None, q=""):
-        rows = [dict(r) for r in con.execute("SELECT username, full_name, role, active, locked_until, reset_requested "
-                                             "FROM users WHERE org_id = ? ORDER BY id", (user["org_id"],)).fetchall()]
-        rows = [r for r in rows if q.lower() in (r["username"] + " " + r["full_name"]).lower()]
+    def users_page(request, user, con, status=200, error=None, q="", values=None):
+        rows = [dict(r) for r in con.execute(
+            "SELECT u.username, u.full_name, u.role, u.active, u.locked_until, u.reset_requested, "
+            "COALESCE(g.designation, '') AS designation, COALESCE(g.district, '') AS district, "
+            "COALESCE(g.phone, '') AS phone FROM users u LEFT JOIN registrations g ON g.user_id = u.id "
+            "WHERE u.org_id = ? ORDER BY u.id", (user["org_id"],)).fetchall()]
+        rows = [r for r in rows if q.lower() in " ".join(
+            (r["username"], r["full_name"], r["designation"], r["district"], r["phone"])).lower()]
+        if values is None:   # a new user is normally in the admin's own department
+            agency = con.execute("SELECT name FROM organisations WHERE id = ?", (user["org_id"],)).fetchone()
+            values = {"department": agency["name"] if agency else ""}
         for r in rows:
             r["analyses"] = usage.analyses(con, r["username"])
             r["sonnet"] = usage.sonnet_reports(con, r["username"])
             r["locked"] = r["locked_until"] > time.time()
         return render(request, "users.html", user, status, error=error, rows=rows, roles=ROLES,
-                      minimum=security.MIN_PASSWORD, q=q, limit=usage.monthly_limit())
+                      minimum=security.MIN_PASSWORD, q=q, limit=usage.monthly_limit(),
+                      values=values, states=signup.STATES)
 
     def account_page(request, user, status=200, error=None, message=None):
         return render(request, "account.html", user, status, error=error, message=message,
@@ -36,22 +44,38 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
         return users_page(request, user, con, q=q.strip()[:100])
 
     @routes.post("/users")
-    def add(request: Request, csrf: str = Form(), username: str = Form(), full_name: str = Form(""),
-            role: str = Form(), password: str = Form(), user=Admin):
+    def add(request: Request, csrf: str = Form(), first_name: str = Form(""), last_name: str = Form(""),
+            designation: str = Form(""), department: str = Form(""), state: str = Form(""),
+            district: str = Form(""), phone: str = Form(""), email: str = Form(""), role: str = Form(""),
+            password: str = Form(""), user=Admin):
         check_csrf(user, csrf)
-        name, error = username.strip(), None
-        if not 0 < len(name) <= 64 or "/" in name or len(full_name) > 200:
-            error = "Username: 1 to 64 characters, without /."
-        elif role not in ROLES:
+        values, error = signup.details(dict(
+            first_name=first_name, last_name=last_name, designation=designation, department=department,
+            state=state, district=district, phone=phone, email=email))
+        name = values["email"]
+        if not error and role not in ROLES:
             error = "Choose a role."
-        elif len(password) < security.MIN_PASSWORD:
+        elif not error and len(password) < security.MIN_PASSWORD:
             error = f"The password needs at least {security.MIN_PASSWORD} characters."
-        elif not create_user(database, name, password, actor=user["username"], role=role,
-                             full_name=full_name.strip(), must_change=True, org_id=user["org_id"]):
-            error = "That username already exists."
-        if error:
+        if not error:
             with database.connect() as con:
-                return users_page(request, user, con, 400, error)
+                if signup.taken(con, name):
+                    error = "An account with this email already exists."
+                elif signup.is_open(con, name):
+                    error = "This email has a sign-up waiting for verification."
+        if not error and not create_user(database, name, password, actor=user["username"], role=role,
+                                         full_name=f"{values['first_name']} {values['last_name']}",
+                                         must_change=True, org_id=user["org_id"]):
+            error = "An account with this email already exists."
+        with database.connect() as con:
+            if error:
+                return users_page(request, user, con, 400, error, values=values | {"role": role})
+            db.lock(con)
+            added = con.execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone()["id"]
+            con.execute("UPDATE users SET email = ? WHERE id = ?", (name, added))
+            con.execute(f"INSERT INTO registrations ({','.join(values)}, pw_hash, status, created, created_at, "
+                        f"decided_by, decided_at, user_id) VALUES ({','.join('?' * len(values))},'','activated',?,?,?,?,?)",
+                        (*values.values(), time.time(), audit.now(), user["username"], audit.now(), added))
         return RedirectResponse("/users", 303)
 
     def target(con, user, username):

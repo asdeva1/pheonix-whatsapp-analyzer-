@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.cli import create_user, set_owner_email
 from app.main import create_app
-from test_app import PASSWORD, count, csrf, database  # noqa: F401
+from test_app import PASSWORD, count, csrf, database, person  # noqa: F401
 
 SECRET = "applicant-synthetic-pass"
 FORM = {"first_name": "Sample", "last_name": "Applicant", "designation": "Inspector",
@@ -143,11 +143,55 @@ def test_the_owner_signs_in_with_their_email(site):
     register(site, email="admin@company.example")   # nobody else can claim it
     assert count(site(), "registrations") == 0
     owner = site("owner")
-    owner.post("/users", data={"csrf": csrf(owner), "username": "admin@company.example", "full_name": "",
-                               "role": "examiner", "password": SECRET})
+    owner.post("/users", data={"csrf": csrf(owner), "password": SECRET} | person(email="admin@company.example"))
     assert count(owner, "users") == 1
 
 
 def test_sign_up_is_offered_on_the_public_pages(site):
     assert 'href="/register"' in site().get("/login").text
     assert 'href="/register"' in site().get("/demo").text
+
+
+def create(admin, **over):
+    return admin.post("/users", data={"csrf": csrf(admin), "password": SECRET} | person(**over),
+                      follow_redirects=False)
+
+
+def test_an_admin_creates_a_user_with_the_same_details(site):
+    owner = site("owner")
+    form = owner.get("/users").text
+    for field in ("first_name", "last_name", "designation", "department", "state", "district", "phone", "email"):
+        assert f'name="{field}"' in form, field
+    assert 'name="username"' not in form
+    assert create(owner, email="New.Person@Department.example").status_code == 303
+    listed = owner.get("/users").text
+    for word in ("Ravi K", "new.person@department.example", "Sub Inspector", "Hyderabad", "+91 90000 00002"):
+        assert word in listed, word
+    new = site("new.person@department.example", SECRET)
+    assert new.get("/", follow_redirects=False).headers["location"] == "/account"   # temporary password
+    with owner.database.connect() as con:
+        assert SECRET not in str(dict(con.execute("SELECT * FROM registrations").fetchone()))
+
+
+@pytest.mark.parametrize("change", [{"first_name": ""}, {"district": ""}, {"state": "Nowhere"}, {"phone": "12345"},
+                                    {"email": "not-an-email"}, {"role": "owner"}])
+def test_the_create_user_panel_checks_its_answers(site, change):
+    owner = site("owner")
+    page = create(owner, **change)
+    assert page.status_code == 400 and 'class="card register"' not in page.text
+    assert count(owner, "users") == 1 and count(owner, "registrations") == 0
+
+
+def test_create_user_refuses_an_email_already_in_use(site):
+    owner = site("owner")
+    assert create(owner).status_code == 303
+    assert "already" in create(owner).text
+    register(site)   # someone who is still waiting to be verified
+    assert "waiting" in create(owner, email=EMAIL).text
+    assert count(owner, "users") == 2
+
+
+def test_accounts_an_admin_creates_do_not_use_up_the_sign_up_limit(site, monkeypatch):
+    monkeypatch.setattr("app.signup.PER_HOUR", 1)
+    create(site("owner"))
+    assert register(site).status_code == 200

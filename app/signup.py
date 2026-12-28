@@ -45,6 +45,31 @@ def mobile(text: str) -> str:
     return f"+91 {digits[:5]} {digits[5:]}"
 
 
+def details(given: dict) -> tuple[dict, str | None]:
+    """The person's details tidied up, and what is wrong with them, if anything."""
+    values = {k: " ".join(given[k].split()) for k in FIELDS}
+    values["email"] = values["email"].lower()
+    number = mobile(values["phone"])
+    missing = [FIELDS[k][0] for k, v in values.items() if not v]
+    if missing:
+        return values, "Fill in: " + ", ".join(missing) + "."
+    if any(len(v) > FIELDS[k][1] for k, v in values.items()):
+        return values, "One of the answers is too long."
+    if values["state"] not in STATES:
+        return values, "Choose your state."
+    if not number:
+        return values, "Give a 10-digit mobile number."
+    if not re.fullmatch(r"[^@\s/\\]+@[^@\s/\\]+\.[^@\s/\\]+", values["email"]):
+        return values, "Check the email address."
+    return values | {"phone": number}, None
+
+
+def is_open(con, email: str) -> bool:
+    """Whether a sign-up with this email is still waiting to be verified."""
+    return bool(con.execute("SELECT id FROM registrations WHERE email = ? AND status IN ('waiting', 'not_answered')",
+                            (email,)).fetchone())
+
+
 def taken(con, name: str) -> bool:
     """Whether an account already signs in with this name or email."""
     return bool(con.execute("SELECT id FROM users WHERE LOWER(username) = ? OR email = ?",
@@ -91,41 +116,25 @@ def router(*, conn, owner_user, check_csrf, render) -> APIRouter:
                  repeat: str = Form(""), agree: str = Form(""), website: str = Form(""), con=Db):
         given = dict(first_name=first_name, last_name=last_name, designation=designation, department=department,
                      state=state, district=district, phone=phone, email=email)
-        values = {k: " ".join(v.split()) for k, v in given.items()}
-        values["email"] = values["email"].lower()
+        values, error = details(given)
         number = mobile(values["phone"])
         if website:   # a field people never see; only scripts fill it in
             return render(request, "waiting.html", ending=number[-4:])
-        error = None
-        missing = [FIELDS[k][0] for k, v in values.items() if not v]
-        if missing:
-            error = "Fill in: " + ", ".join(missing) + "."
-        elif any(len(v) > FIELDS[k][1] for k, v in values.items()):
-            error = "One of the answers is too long."
-        elif values["state"] not in STATES:
-            error = "Choose your state."
-        elif not number:
-            error = "Give a 10-digit mobile number."
-        elif not re.fullmatch(r"[^@\s/\\]+@[^@\s/\\]+\.[^@\s/\\]+", values["email"]):
-            error = "Check the email address."
-        elif len(password) < security.MIN_PASSWORD:
+        if not error and len(password) < security.MIN_PASSWORD:
             error = f"The password needs at least {security.MIN_PASSWORD} characters."
-        elif password != repeat:
+        elif not error and password != repeat:
             error = "The two passwords do not match."
-        elif agree != "yes":
+        elif not error and agree != "yes":
             error = "Tick the box so that we may call to verify you."
         if error:
             return form(request, values, 400, error)
-        values["phone"] = number
         hashed = security.hash_password(password)   # before the lock, and the same work for a repeat
         db.lock(con)
         now = time.time()
         # the reply never says whether an email is already known
-        known = taken(con, values["email"]) or con.execute(
-            "SELECT id FROM registrations WHERE email = ? AND status IN ('waiting', 'not_answered')",
-            (values["email"],)).fetchone()
+        known = taken(con, values["email"]) or is_open(con, values["email"])
         if not known:
-            if con.execute("SELECT COUNT(*) AS n FROM registrations WHERE created > ?",
+            if con.execute("SELECT COUNT(*) AS n FROM registrations WHERE created > ? AND pw_hash <> ''",
                            (now - 3600,)).fetchone()["n"] >= PER_HOUR:
                 return form(request, values, 429, "Too many requests just now. Please try again in an hour.")
             con.execute(f"INSERT INTO registrations ({','.join(values)}, pw_hash, created, created_at) "

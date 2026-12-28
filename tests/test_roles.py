@@ -9,9 +9,10 @@ from app import audit
 from app.cli import create_user
 from app.db import Database
 from app.main import create_app
-from test_app import CASE, CONFIRM, PASSWORD, PDF, client, database, login, make_case  # noqa: F401
+from test_app import CASE, CONFIRM, PASSWORD, PDF, client, database, login, make_case, person  # noqa: F401
 
 TEMP, OWN = "temporary-pass-123", "examiners-own-pass-1"
+RAVI = "ravi@department.example"   # accounts made in the panel sign in by email
 
 
 def token(c):
@@ -26,28 +27,27 @@ def browser(client, name, password):
 
 def add_examiner(client, name="ravi"):
     login(client)
-    return client.post("/users", data={"csrf": token(client), "username": name, "full_name": "Ravi K",
-                                       "role": "examiner", "password": TEMP}, follow_redirects=False)
+    return client.post("/users", data={"csrf": token(client), "password": TEMP} | person(name), follow_redirects=False)
 
 
 def examiner(client, name="ravi"):
     """A second user who has already replaced the temporary password."""
     add_examiner(client, name)
-    c = browser(client, name, TEMP)
+    c = browser(client, f"{name}@department.example", TEMP)
     c.post("/account/password", data={"csrf": token(c), "current": TEMP, "password": OWN, "repeat": OWN})
     return c
 
 
 def test_temporary_password_must_be_changed_first(client):
     assert add_examiner(client).status_code == 303
-    ravi = browser(client, "ravi", TEMP)
+    ravi = browser(client, RAVI, TEMP)
     assert ravi.get("/", follow_redirects=False).headers["location"] == "/account"
     ravi.post("/account/password", data={"csrf": token(ravi), "current": "wrong-wrong-wrong",
                                          "password": OWN, "repeat": OWN})
     assert ravi.get("/", follow_redirects=False).status_code == 303
     ravi.post("/account/password", data={"csrf": token(ravi), "current": TEMP, "password": OWN, "repeat": OWN})
     assert ravi.get("/", follow_redirects=False).status_code == 200
-    assert browser(client, "ravi", TEMP).get("/cases", follow_redirects=False).headers["location"] == "/login"
+    assert browser(client, RAVI, TEMP).get("/cases", follow_redirects=False).headers["location"] == "/login"
 
 
 def test_examiner_sees_only_own_and_assigned_cases(client):
@@ -56,10 +56,10 @@ def test_examiner_sees_only_own_and_assigned_cases(client):
     assert "SC-TEST-001" not in ravi.get("/").text
     for path in ("", "/messages", "/ai", "/link", "/report"):
         assert ravi.get(case + path).status_code == 404, path
-    client.post(case + "/members", data={"csrf": token(client), "username": "ravi"})
+    client.post(case + "/members", data={"csrf": token(client), "username": RAVI})
     assert "SC-TEST-001" in ravi.get("/").text
     assert ravi.get(case).status_code == 200
-    client.post(case + "/members", data={"csrf": token(client), "username": "ravi", "remove": "yes"})
+    client.post(case + "/members", data={"csrf": token(client), "username": RAVI, "remove": "yes"})
     assert ravi.get(case).status_code == 404
     mine = ravi.post(
         "/cases", data={**CASE, "case_ref": "SC-RAVI-001", "csrf": token(ravi)},
@@ -74,15 +74,15 @@ def test_only_admin_manages_users_cases_and_audit(client):
     assert ravi.get("/audit").status_code == 403
     assert ravi.post("/users", data={"csrf": token(ravi), "username": "x", "full_name": "",
                                      "role": "admin", "password": TEMP}).status_code == 403
-    assert ravi.post(case + "/members", data={"csrf": token(ravi), "username": "ravi"}).status_code in (403, 404)
+    assert ravi.post(case + "/members", data={"csrf": token(ravi), "username": RAVI}).status_code in (403, 404)
     assert client.get("/users").status_code == 200
 
 
 def test_disabled_user_is_signed_out_and_admin_cannot_disable_self(client):
     ravi = examiner(client)
-    client.post("/users/ravi/active", data={"csrf": token(client), "active": "no"})
+    client.post(f"/users/{RAVI}/active", data={"csrf": token(client), "active": "no"})
     assert ravi.get("/", follow_redirects=False).headers["location"] == "/login"
-    assert browser(client, "ravi", OWN).get("/cases", follow_redirects=False).status_code == 303
+    assert browser(client, RAVI, OWN).get("/cases", follow_redirects=False).status_code == 303
     assert client.post("/users/examiner/active",
                        data={"csrf": token(client), "active": "no"}).status_code == 400
     assert client.get("/users").status_code == 200

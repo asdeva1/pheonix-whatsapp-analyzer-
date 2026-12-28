@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.cli import create_user
 from app.main import create_app
 from test_ai import FakeModel, ask
-from test_app import PASSWORD, consent, count, csrf, database, make_case  # noqa: F401
+from test_app import PASSWORD, consent, count, csrf, database, make_case, person  # noqa: F401
 from test_chats import upload
 
 TEMP = "temporary-synthetic-pass"
@@ -93,10 +93,9 @@ def test_an_admin_cannot_touch_another_agencys_users(site):
 
 def test_a_new_user_joins_the_admins_agency(site):
     north, south = site.agency("North Police", "north"), site.agency("South Police", "south")
-    north.post("/users", data={"csrf": csrf(north), "username": "constable", "role": "examiner",
-                               "password": TEMP})
-    assert "<b>constable</b>" in north.get("/users").text
-    assert "<b>constable</b>" not in south.get("/users").text
+    north.post("/users", data={"csrf": csrf(north), "password": TEMP} | person("constable"))
+    assert "constable@department.example" in north.get("/users").text
+    assert "constable@department.example" not in south.get("/users").text
 
 
 def test_two_agencies_may_use_the_same_case_number(site):
