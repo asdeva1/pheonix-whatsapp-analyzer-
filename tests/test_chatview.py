@@ -129,3 +129,16 @@ def test_media_files_are_in_the_package(database):  # noqa: F811
     made = export(c, url + "/chat/1", media="").headers["location"]
     assert not [n for n in zipfile.ZipFile(io.BytesIO(c.get(made + "/download").content)).namelist()
                 if n.startswith("media/")]
+
+
+def test_every_link_on_the_export_page_works(client):  # noqa: F811
+    """Follow the page's own addresses: a hand-typed address cannot catch a broken button."""
+    url, _ = reviewed(client)
+    made = export(client, url + "/chat/1").headers["location"]
+    page = client.get(made).text.split("<main>")[1]
+    download = re.search(r'href="([^"]+)">(?:(?!</a>).)*Download \.zip', page, re.S)[1]
+    certificate = re.search(r'href="([^"]+)">Hash certificate', page)[1]
+    check = re.search(r'action="([^"]+/check)"', page)[1]
+    assert client.get(download).headers["content-type"] == "application/zip"
+    assert client.get(certificate).status_code == 200
+    assert client.post(check, data={"csrf": csrf(client), "digest": "0" * 64}).status_code == 200
