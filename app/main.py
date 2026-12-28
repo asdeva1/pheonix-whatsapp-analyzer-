@@ -210,7 +210,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         return RedirectResponse("/login", 303)
 
     @app.post("/login")
-    def login(request: Request, username: str = Form(), password: str = Form(), con=Depends(conn, scope="function")):
+    def login(request: Request, username: str = Form(), password: str = Form(), remember: str = Form(""),
+              con=Depends(conn, scope="function")):
         db.lock(con)  # count concurrent guesses one at a time
         user = con.execute("SELECT u.*, o.active AS org_active FROM users u JOIN organisations o "
                            "ON o.id = u.org_id WHERE username = ? OR (u.email <> '' AND u.email = ?) "
@@ -233,12 +234,13 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         con.execute("UPDATE users SET failed = 0, locked_until = 0 WHERE id = ?", (user["id"],))
         reset.close(con, user["id"])   # they remembered it
         audit.record(con, user["username"], "login.ok")
-        return signed_in(con, user["id"])
+        return signed_in(con, user["id"], remember == "yes")
 
-    def signed_in(con, user_id):
-        token = security.create_session(con, user_id)
+    def signed_in(con, user_id, remember=False):
+        token = security.create_session(con, user_id, remember)
         response = RedirectResponse("/", 303)
-        response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="strict", path="/")
+        response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="strict", path="/",
+                            max_age=security.REMEMBER_SECONDS if remember else None)
         return response
 
     @app.post("/logout")

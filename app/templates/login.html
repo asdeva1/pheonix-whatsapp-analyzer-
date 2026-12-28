@@ -1,5 +1,14 @@
-{% extends "base.html" %}{% from "_icons.html" import icon %}{% block pageerror %}{% endblock %}{% block body %}
-<form method="post" action="/login" class="card entry tilt"><strong class="mark">Phoenix</strong><h1>Sign in</h1>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<label>Email or username <input name="username" required autocomplete="username"></label>
-<label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-<button>Sign in</button><a href="/forgot">Forgot password?</a><a href="/register">New here? Create an account</a></form>{% endblock %}
+{% extends "base.html" %}{% block title %}Sign in · Phoenix WhatsApp Analyzer{% endblock %}{% block bodyclass %}signin welcome{% endblock %}{% block pageerror %}{% endblock %}{% block body %}
+<div class="si">
+<a class="product" href="/"><b>Phoenix</b> WhatsApp Analyzer</a>
+<h1 data-greeting>Welcome</h1>
+<p class="sub">Sign in to your investigation workspace</p>
+<div class="recent" data-recent hidden><h2>Recent logins</h2>
+<div class="people" data-people><a class="person add" href="/register"><span aria-hidden="true">+</span>Add account</a></div>
+<div class="or"><i></i><span>or</span><i></i></div></div>
+<form method="post" action="/login" class="signbox">{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<div class="pair"><input name="username" aria-label="Email or username" placeholder="Email or username" required autocomplete="username">
+<span class="secret"><input name="password" type="password" aria-label="Password" placeholder="Password" required autocomplete="current-password"><button type="button" class="eye" data-reveal aria-label="Show password" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></span></div>
+<div class="under"><label class="check"><input type="checkbox" name="remember" value="yes">Remember for 30 days</label><a href="/forgot">Forgot password</a></div>
+<button class="main">Sign in</button><a class="button make" href="/register">Create new account</a></form>
+</div>{% endblock %}

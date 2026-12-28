@@ -5,6 +5,7 @@ import secrets
 import time
 
 IDLE_SECONDS = 30 * 60
+REMEMBER_SECONDS = 30 * 86400   # "Remember for 30 days": counted from sign-in, however much it is used
 MAX_FAILURES = 5
 LOCK_SECONDS = 15 * 60
 MIN_PASSWORD = 12
@@ -29,10 +30,11 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(con, user_id: int) -> str:
+def create_session(con, user_id: int, remember: bool = False) -> str:
     token = secrets.token_urlsafe(32)
-    con.execute("INSERT INTO sessions VALUES (?,?,?,?)",
-                (token_hash(token), user_id, secrets.token_urlsafe(32), time.time()))
+    now = time.time()
+    con.execute("INSERT INTO sessions (token_hash, user_id, csrf, last_seen, remember_until) VALUES (?,?,?,?,?)",
+                (token_hash(token), user_id, secrets.token_urlsafe(32), now, now + REMEMBER_SECONDS if remember else 0))
     return token
 
 
@@ -45,7 +47,8 @@ def load_session(con, token: str | None):
         "JOIN organisations o ON o.id = u.org_id WHERE token_hash = ? AND u.active = 1 AND o.active = 1", (token_hash(token),)).fetchone()
     if not row:
         return None
-    if time.time() - row["last_seen"] > IDLE_SECONDS:
+    now, until = time.time(), row["remember_until"]
+    if now > until if until else now - row["last_seen"] > IDLE_SECONDS:
         con.execute("DELETE FROM sessions WHERE token_hash = ?", (row["token_hash"],))
         return None
     con.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?",

@@ -157,3 +157,55 @@ document.querySelectorAll('input[name="engine"]').forEach(choice => choice.addEv
   const label = document.querySelector('[data-ask]')
   if (label) label.textContent = choice.value === 'local' ? 'Analyse' : 'Ask · see estimate'
 }))
+
+// Recent logins: names of people who have signed in on this browser, kept only in this browser.
+const recentKey = 'phoenix.recent'
+const recentList = () => {
+  try { return JSON.parse(localStorage.getItem(recentKey)).filter(p => p && p.u && p.n).slice(0, 3) } catch { return [] }
+}
+const keepRecent = list => { try { localStorage.setItem(recentKey, JSON.stringify(list)) } catch {} }
+const me = document.querySelector('[data-me]')
+if (me) keepRecent([{ u: me.dataset.me, n: me.dataset.name }, ...recentList().filter(p => p.u !== me.dataset.me)].slice(0, 3))
+const recent = document.querySelector('[data-recent]')
+if (recent) {
+  const form = document.querySelector('.signbox')
+  const people = recent.querySelector('[data-people]')
+  const greet = () => {
+    recent.hidden = !people.querySelector('[data-person]')
+    document.querySelector('[data-greeting]').textContent = recent.hidden ? 'Welcome' : 'Welcome back'
+  }
+  recentList().forEach(person => {
+    const card = document.createElement('div')
+    card.className = 'person'
+    card.dataset.person = ''
+    const pick = document.createElement('button')
+    pick.type = 'button'
+    pick.className = 'pick'
+    const initials = document.createElement('span')
+    initials.textContent = person.n.split(/[\s._@-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
+    pick.append(initials, person.n)
+    pick.addEventListener('click', () => {
+      form.elements.username.value = person.u
+      form.elements.password.focus()
+    })
+    const drop = document.createElement('button')
+    drop.type = 'button'
+    drop.className = 'drop'
+    drop.textContent = '×'
+    drop.setAttribute('aria-label', `Remove ${person.n} from this computer`)
+    drop.addEventListener('click', () => {
+      keepRecent(recentList().filter(p => p.u !== person.u))
+      card.remove()
+      greet()
+    })
+    card.append(pick, drop)
+    people.insertBefore(card, people.lastElementChild)
+  })
+  greet()
+}
+document.querySelectorAll('[data-reveal]').forEach(button => button.addEventListener('click', () => {
+  const box = button.parentElement.querySelector('input')
+  const show = box.type === 'password'
+  box.type = show ? 'text' : 'password'
+  button.setAttribute('aria-pressed', String(show))
+}))

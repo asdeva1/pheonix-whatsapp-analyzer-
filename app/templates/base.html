@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Phoenix · Smartclues Technologies{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v={{ assets }}"><script src="/static/app.js?v={{ assets }}" defer></script>{% block head %}{% endblock %}</head>
 <body class="{% block bodyclass %}{{ 'app' if user else 'signin' }}{% endblock %}">
-{% if user %}{% from "_icons.html" import icon %}<nav><a class="brand" href="/"><strong>Phoenix</strong><small>{{ user.org_name }}{% if case is defined and case %} · {{ case.case_ref }}{% endif %}</small></a>
+{% if user %}{% from "_icons.html" import icon %}<nav data-me="{{ user.username }}" data-name="{{ user.full_name or user.username }}"><a class="brand" href="/"><strong>Phoenix</strong><small>{{ user.org_name }}{% if case is defined and case %} · {{ case.case_ref }}{% endif %}</small></a>
 <span class="group">Work</span>
 <a href="/" {% if step == "home" %}class="on"{% endif %}>{{ icon("home") }}Dashboard</a>
 <a href="/cases" {% if step == "cases" %}class="on"{% endif %}>{{ icon("cases") }}Cases</a>

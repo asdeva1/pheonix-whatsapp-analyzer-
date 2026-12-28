@@ -118,6 +118,7 @@ NEW_COLUMNS = {
         "reset_requested": "TEXT NOT NULL DEFAULT ''", "reset_note": "TEXT NOT NULL DEFAULT ''", "email": "TEXT NOT NULL DEFAULT ''",
         "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0"},
     "cases": {"org_id": "INTEGER NOT NULL DEFAULT 1"},
+    "sessions": {"remember_until": "DOUBLE PRECISION NOT NULL DEFAULT 0"},
     "ai_runs": {
         "engine": "TEXT NOT NULL DEFAULT 'local'", "mode": "TEXT NOT NULL DEFAULT 'full'",
         "selected": "INTEGER NOT NULL DEFAULT 0", "media_read": "INTEGER NOT NULL DEFAULT 0",
