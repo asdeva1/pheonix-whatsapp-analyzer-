@@ -23,18 +23,18 @@ def router(*, conn, current_user, check_csrf, load_case, render) -> APIRouter:
     Db = Depends(conn, scope="function")
     User = Depends(current_user)
 
-    def page(request, user, con, case, status=200, error=None):
+    def page(request, user, con, case, status=200, error=None, tick=0):
         chats = con.execute(
             "SELECT i.id, i.chat_name, i.kept, x.reason FROM imports i LEFT JOIN chat_exclusions x "
             "ON x.import_id = i.id WHERE i.case_id = ? ORDER BY i.id", (case["id"],)).fetchall()
         reason = next((c["reason"] for c in chats if c["reason"]), "")
-        return render(request, "exclude.html", user, status, case=case, chats=chats, reason=reason,
+        return render(request, "exclude.html", user, status, case=case, chats=chats, reason=reason, tick=tick,
                       excluded=sum(c["reason"] is not None for c in chats), error=error)
 
     @routes.get("/cases/{case_id}/exclude")
-    def show(request: Request, case_id: int, user=User, con=Db):
+    def show(request: Request, case_id: int, chat: int = 0, user=User, con=Db):
         case, _ = load_case(con, case_id, user)
-        return page(request, user, con, case)
+        return page(request, user, con, case, tick=chat)
 
     @routes.post("/cases/{case_id}/exclude")
     def save(request: Request, case_id: int, csrf: str = Form(), chats: list[int] = Form(default=[]),

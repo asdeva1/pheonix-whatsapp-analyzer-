@@ -6,7 +6,7 @@ import secrets
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, cost, credits, excluded, usage, writeup
+from . import audit, cost, credits, engines, excluded, usage, writeup
 from .ai import cloud_allowed, cloud_record
 from .chats import media_for, message_hash
 from .llm import LLMError
@@ -109,7 +109,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
         row = con.execute("SELECT question FROM ai_runs WHERE id = ? AND case_id = ?", (run, case_id)).fetchone()
         findings = confirmed(con, case_id, run) if row else []
         model, upgrade = writers(con, case_id)
-        if level == "sonnet":
+        if level == "deep":
             model = upgrade
         if not findings or not model:
             raise HTTPException(409, "Confirm at least one finding, and allow an AI, before writing the analysis")
@@ -118,8 +118,8 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
             return page(request, user, con, case, consent, run, status=400,
                         error="Too much evidence for one report. Reject the weaker findings or ask a narrower question.")
         ref = f"report:{run}:{secrets.token_hex(4)}"
-        if level == "sonnet" and not credits.charge(con, case["org_id"], credits.DEEP_REPORT,
-                                                    f"Sonnet report · {case['case_ref']}", ref, user["username"]):
+        if level == "deep" and not credits.charge(con, case["org_id"], credits.DEEP_REPORT,
+                                                    f"Deep report · {case['case_ref']}", ref, user["username"]):
             return page(request, user, con, case, consent, run, status=402,
                         error=credits.short(con, case["org_id"], credits.DEEP_REPORT))
         con.commit()   # the model can take a while; do not hold a transaction open
@@ -127,7 +127,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
             body = writeup.clean(model.ask(writeup.SYSTEM, text, writeup.SCHEMA), findings)
         except LLMError as problem:
             credits.give_back(con, case["org_id"], ref, "Report was not written, returned")
-            return page(request, user, con, case, consent, run, status=502, error=str(problem))
+            return page(request, user, con, case, consent, run, status=502, error=engines.clean(str(problem)))
         except Exception:
             credits.give_back(con, case["org_id"], ref, "Report was not written, returned")
             con.commit()   # the error below would undo it
@@ -137,7 +137,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, llm, claude, wr
                     (run, json.dumps(body, ensure_ascii=False), model.name, writeup.digest(findings),
                      user["username"], audit.now()))
         audit.record(con, user["username"], "report.written", f"{case['case_ref']} run={run} model={model.name}")
-        if level == "sonnet":   # charged only once it has been written
+        if level == "deep":   # charged only once it has been written
             audit.record(con, user["username"], "report.sonnet",
                          f"{case['case_ref']} run={run} price=₹{usage.sonnet_price()}")
         return RedirectResponse(f"/cases/{case_id}/report?run={run}", 303)

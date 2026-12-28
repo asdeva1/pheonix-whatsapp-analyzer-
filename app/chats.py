@@ -8,6 +8,7 @@ import zipfile
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import RedirectResponse
 
+from . import excluded
 from . import audit, parser, triggers
 
 PAGE_SIZE = 100
@@ -89,7 +90,7 @@ def router(*, conn, current_user, check_csrf, load_case, render, max_upload) -> 
                    if r["sha256"] != message_hash(r["sent_at"], r["sender"], r["body"])}
         return render(request, "chats.html", user, status, error=error, case=case, consent=consent,
                       media=media_for(con, [r["id"] for r in rows]), rules=triggers.for_case(con, case["id"]),
-                      imports=imports, rows=rows, altered=altered, total=total, chat=chat, q=q,
+                      imports=imports, rows=rows, left_out=excluded.ids(con, case["id"]), altered=altered, total=total, chat=chat, q=q,
                       number=number, last=last, orders=ORDERS)
 
     @routes.get("/cases/{case_id}/messages")

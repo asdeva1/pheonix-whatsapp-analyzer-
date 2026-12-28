@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% set step = "ask" %}
 {% block body %}<h1>Check the cost, then start</h1>
 <p class="muted">{{ question }}</p>
-<div class="stats">{% if credits_needed is not none %}<div>This uses<b>{{ credits_needed }} credits</b>of {{ "{:,}".format(credit_balance) }} you have</div>{% else %}<div>Estimated cost<b>{{ cost }}</b>US dollars, {{ model }}</div>{% endif %}
+<div class="stats">{% if credits_needed is not none %}<div>This uses<b>{{ credits_needed }} credits</b>of {{ "{:,}".format(credit_balance) }} you have</div>{% else %}<div>Estimated cost<b>{{ cost }}</b>US dollars, {{ model|engine }}</div>{% endif %}
 <div>Messages to be read<b>{{ selected }}</b>of {{ total }}</div>
 {% if files %}<div>Photos and PDFs<b>{{ files }}</b>sent with them</div>{% endif %}</div>
 {% if mode == "quick" and matched > selected %}<p class="warnbox">{{ matched }} messages matched. The limit of {{ limit }} keeps the closest matches and leaves the rest unread.</p>{% endif %}
 {% if mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed.</p>{% endif %}
-{% if credits_needed is none %}<p class="muted">This is an estimate. Anthropic bills what is actually used.</p>{% else %}<p class="muted">Credits come back if nothing could be read.</p>{% endif %}
+{% if credits_needed is none %}<p class="muted">This is an estimate. You are billed for what is actually used.</p>{% else %}<p class="muted">Credits come back if nothing could be read.</p>{% endif %}
 {% if left is not none %}<p><b>{{ left }} of {{ allowed }} analyses left this month.</b> Starting this uses one.</p>{% endif %}
 {% if busy %}<p class="warnbox">Another analysis is running. Yours will wait in line and start by itself.</p>{% endif %}
 {% if selected %}<form method="post" action="/cases/{{ case.id }}/ai"><input type="hidden" name="csrf" value="{{ user.csrf }}">

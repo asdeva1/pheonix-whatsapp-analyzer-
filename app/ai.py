@@ -12,6 +12,7 @@ from functools import partial
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
+from . import engines as names
 from . import audit, cost, credits, db, excluded, triggers, usage
 from .chats import message_hash
 from .llm import LLMError
@@ -453,7 +454,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         paid = engine.startswith("claude")
         if not consent or engine not in engines or (paid and not cloud):
             raise HTTPException(409, "AI analysis needs recorded consent and an available engine. "
-                                     "Claude also needs consent to send content off this server.")
+                                     "Cloud analysis also needs consent to send content off this server.")
         if engine == "claude_deep" and user["role"] != "admin":   # costs far more than the monthly fee covers
             raise HTTPException(403, "Only an admin can have the whole analysis read by the dearer model. "
                                      "You can choose it for the report.")
@@ -498,7 +499,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                 try:
                     words = search_terms(model, text)
                 except LLMError as problem:
-                    return refuse(str(problem))
+                    return refuse(names.clean(str(problem)))
                 matched = len(related(rows, words))
                 rows = related(rows, words, limit)
             parts = chunks(rows, getattr(model, "chunk_bytes", None))

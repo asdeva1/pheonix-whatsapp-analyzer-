@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "platform" %}{% block body %}
 <div class="bar"><div><h1>Agencies</h1><span class="muted">Each agency sees only its own users and cases. You cannot open their cases.</span></div></div>
-<div class="userpage"><div class="scroll"><table><tr><th>Agency</th><th>Users</th><th>Cases</th><th>Claude analyses this month</th><th>Plan and credits</th><th>Status</th><th>Action</th></tr>
+<div class="userpage"><div class="scroll"><table><tr><th>Agency</th><th>Users</th><th>Cases</th><th>AI analyses this month</th><th>Plan and credits</th><th>Status</th><th>Action</th></tr>
 {% for r in rows %}<tr><td><b>{{ r.name }}</b></td><td>{{ r.people }}</td><td>{{ r.cases }}</td><td>{{ r.analyses }}</td>
 <td>{% if r.pays %}<b>{{ "{:,}".format(r.balance) }}</b> credits · {{ plans[r.plan][0] }}<details><summary>Change</summary>
 <form method="post" action="/platform/{{ r.id }}/plan" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><select name="plan" aria-label="Plan">{% for key, p in plans.items() %}<option value="{{ key }}" {% if key == r.plan %}selected{% endif %}>{{ p[0] }}</option>{% endfor %}</select><button class="quiet">Set plan</button></form>

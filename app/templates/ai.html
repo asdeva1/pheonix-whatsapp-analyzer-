@@ -3,7 +3,7 @@
 {% set step = "review" if current and current.status not in active else "ask" %}
 {% block head %}{% if current and current.status in active %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
 {% block body %}
-{% if not available %}<h1>Ask</h1><p>AI analysis is not available on this server. It needs a local model on this server or an Anthropic API key.</p>
+{% if not available %}<h1>Ask</h1><p>AI analysis is not available on this server. An administrator has to set up an AI engine.</p>
 {% elif not consent %}<h1>Ask</h1><p class="error">Record consent first.</p>
 {% elif current and current.status in active %}
 {% set waiting = current.status == "queued" %}
@@ -23,12 +23,12 @@
 <ol class="stages">
 <li class="done"><span>{{ icon("check", 18) }}</span><div><b>Triggers checked</b><small>{{ counts.flags }} flagged in {{ counts.messages }}</small></div></li>
 <li data-stage="picked" class="{{ 'done' if current.parts else 'now' if not waiting else '' }}"><span>2</span><div><b>Messages picked</b><small data-a="selected">{{ current.selected if current.parts else "…" }}</small></div></li>
-<li data-stage="reading" class="{{ 'now' if current.parts else '' }}"><span>3</span><div><b>AI reading</b><small>{{ current.model }}</small></div></li>
+<li data-stage="reading" class="{{ 'now' if current.parts else '' }}"><span>3</span><div><b>AI reading</b><small>{{ current.model|engine }}</small></div></li>
 <li><span>4</span><div><b>Findings ready</b><small>for your review</small></div></li></ol>
 {% if not waiting %}<div class="split"><section class="panel"><h2>Findings arriving · <span data-a="findings">{{ analysis.findings if analysis and analysis.run == current.id else 0 }}</span></h2>
 <ul class="arriving" data-a="latest">{% for f in latest %}<li>{{ icon("check") }}<div><b>{{ f.text }}</b><small>{{ f.messages }} message{{ "" if f.messages == 1 else "s" }}</small></div></li>{% endfor %}</ul>
 <p class="muted">You check each one against its messages when the reading finishes.</p></section>
-<section class="panel"><h2>Activity</h2><dl><dt>Model</dt><dd>{{ current.model }}</dd><dt>Mode</dt><dd>{{ current.mode|capitalize }}</dd><dt>Parts read</dt><dd data-a="parts">{% if current.parts %}{{ current.done }} of {{ current.parts }}{% else %}…{% endif %}</dd><dt>Messages in case</dt><dd>{{ counts.messages }}</dd></dl></section></div>{% endif %}
+<section class="panel"><h2>Activity</h2><dl><dt>Engine</dt><dd>{{ current.model|engine }}</dd><dt>Mode</dt><dd>{{ current.mode|capitalize }}</dd><dt>Parts read</dt><dd data-a="parts">{% if current.parts %}{{ current.done }} of {{ current.parts }}{% else %}…{% endif %}</dd><dt>Messages in case</dt><dd>{{ counts.messages }}</dd></dl></section></div>{% endif %}
 </div>
 {% if current.mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed. Full mode reads every message.</p>{% endif %}
 <p class="muted">You can leave this screen. It keeps {{ "its place" if waiting else "running" }}.</p>
@@ -38,9 +38,9 @@
 <a class="button quiet" href="/cases/{{ case.id }}/ai">Ask a follow-up question</a>
 {% if findings %}<a class="button" href="/cases/{{ case.id }}/report?run={{ current.id }}">{{ icon("report") }}Make report</a>{% endif %}</div></div>
 <p class="question">{{ current.question }}</p>
-<p class="muted">Run {{ current.id }} · {{ "Claude" if current.engine.startswith("claude") else "Local model" }} ({{ current.model }}) · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.matched > current.selected %} ({{ current.matched }} matched; the limit left some out){% endif %}{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
-{% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error }}</p>
-{% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error }}</p>{% endif %}
+<p class="muted">Run {{ current.id }} · {{ current.model|engine }} · {{ current.mode|capitalize }} mode · read {{ current.selected or current.messages }} of {{ current.messages }} messages{% if current.matched > current.selected %} ({{ current.matched }} matched; the limit left some out){% endif %}{% if current.media_read %} and {{ current.media_read }} photos or PDFs{% endif %}{% if current.media_skipped %} · {{ current.media_skipped }} files not read by AI{% endif %} · {{ current.status }}</p>
+{% if current.failed %}<p class="error" role="alert">{{ current.failed }} of {{ current.parts }} parts could not be analysed, so this is incomplete. {{ current.error|plain }}</p>
+{% elif current.status in ("failed", "interrupted", "stopped") %}<p class="error" role="alert">This run did not finish. {{ current.error|plain }}</p>{% endif %}
 {% if current.dropped %}<p>{{ current.dropped }} statement{{ "" if current.dropped == 1 else "s" }} without a real message reference {{ "was" if current.dropped == 1 else "were" }} discarded.</p>{% endif %}
 {% if current.status == "done" and not findings %}<p class="warnbox">No findings. This does not show that nothing relevant exists.{% if current.mode == "quick" %} Try Full mode.{% endif %}</p>{% endif %}
 {% if findings %}<div class="filters">{% for key, label in [("", "All"), ("new", "Not checked"), ("confirmed", "Confirmed"), ("rejected", "Rejected")] %}<a class="chip button{% if only == key %} on{% endif %}" href="?run={{ current.id }}&amp;only={{ key }}">{{ label }}</a>{% endfor %}</div>
@@ -68,14 +68,14 @@
 <label for="question">Your question (English, తెలుగు or हिन्दी; Telugu in English letters is fine)</label>
 <textarea id="question" name="question" rows="3" maxlength="1000" required placeholder="For example: who discussed commission payments, and when?"></textarea>
 <div class="row">
-{% if usable %}<fieldset class="choices"><legend>AI</legend>{% for name in usable %}<label class="choice"><input type="radio" name="engine" value="{{ name }}" {% if loop.first %}checked{% endif %}><span><b>{{ engines[name].name }}</b><small>{{ {"claude": "Claude · bulk reading, low cost", "claude_deep": "Claude · careful re-check, dearer"}.get(name, "Local model · stays on this server") }}</small></span></label>{% endfor %}</fieldset>{% endif %}
+{% if usable %}<fieldset class="choices"><legend>AI</legend>{% for name in usable %}<label class="choice"><input type="radio" name="engine" value="{{ name }}" {% if loop.first %}checked{% endif %}><span><b>{{ engines[name].name|engine }}</b><small>{{ {"claude": "Fast reading, low cost", "claude_deep": "Careful re-check, costs more"}.get(name, "Stays on this server") }}</small></span></label>{% endfor %}</fieldset>{% endif %}
 <fieldset class="choices pills"><legend>Reading</legend><label class="choice"><input type="radio" name="mode" value="quick" checked><span>Quick: related messages</span></label><label class="choice"><input type="radio" name="mode" value="full"><span>Full: every message (slower)</span></label></fieldset></div>
 <div class="row"><label>Chat <select name="chat"><option value="0">All chats</option>{% for c in chats %}<option value="{{ c.id }}">{{ c.chat_name }}</option>{% endfor %}</select></label>
+<a class="button quiet" href="/cases/{{ case.id }}/exclude">{{ icon("cross") }}Exclude chats{% if excluded_chats %} ({{ excluded_chats }}){% endif %}</a>
 <label>Quick reads at most <input type="number" name="limit" value="5000" min="0" step="500"></label>
 <button class="go" {% if not usable or left == 0 %}disabled{% endif %}>{{ icon("search") }}Analyse</button></div></form>
-<p class="muted">With Claude you see the {{ "credits needed" if pays else "estimated cost" }} before anything is read. A limit of 0 means no limit.{% if pays %} You have {{ "{:,}".format(credit_balance) }} <a href="/credits">credits</a>.{% endif %}</p>
-<p class="muted"><a href="/cases/{{ case.id }}/exclude">Exclude chats</a>{% if excluded_chats %} · {{ excluded_chats }} excluded{% endif %}</p>
-{% if "claude" in engines %}{% if not cloud_on %}<p class="muted">Cloud analysis is switched off by an administrator.</p>{% elif cloud %}<p class="muted">Claude is allowed for this case: what you analyse with it is sent to Anthropic.</p>{% else %}<p class="muted">To use Claude, record cloud consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
+<p class="muted">You see the {{ "credits needed" if pays else "estimated cost" }} before anything is read. A limit of 0 means no limit.{% if pays %} You have {{ "{:,}".format(credit_balance) }} <a href="/credits">credits</a>.{% endif %}</p>
+{% if "claude" in engines %}{% if not cloud_on %}<p class="muted">Cloud analysis is switched off by an administrator.</p>{% elif cloud %}<p class="muted">Cloud analysis is allowed for this case: what you analyse is sent to the outside AI service named in the consent.</p>{% else %}<p class="muted">To use cloud analysis, record consent on <a href="/cases/{{ case.id }}">Case and consent</a>.</p>{% endif %}{% endif %}
 <h2>Watch triggers: tap to switch on or off</h2>
 <div class="triggers">{% for t in rules %}<form method="post" action="/cases/{{ case.id }}/triggers"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="name" value="{{ t.name }}"><input type="hidden" name="active" value="{{ 0 if t.active else 1 }}">
 <button class="trigger {% if t.active %}on{% endif %}" aria-pressed="{{ 'true' if t.active else 'false' }}"><b>{{ t.name }}</b><small>{{ "On" if t.active else "Off" }}</small></button></form>{% endfor %}

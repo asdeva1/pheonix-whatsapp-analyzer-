@@ -4,6 +4,7 @@
 {% block body %}
 <div class="bar"><h1>{{ chat.chat_name }}</h1><div class="actions">
 <a class="button quiet" href="{{ '/cases/%d/review'|format(case.id) }}">Back to findings</a>
+<a class="button quiet" href="/cases/{{ case.id }}/exclude?chat={{ chat.id }}">{{ icon("cross") }}{{ "Include this chat" if left_out else "Exclude this chat" }}</a>
 <a class="button" href="#export">{{ icon("file") }}Export chat</a></div></div>
 <p>{% if bad %}<strong class="error">HASH MISMATCH on {{ bad|length }} message{{ "" if bad|length == 1 else "s" }}</strong>{% else %}<span class="pill">All {{ total }} hashes verified</span>{% endif %}
 <span class="muted">{{ total }} messages · page {{ page_number }} of {{ last }}</span></p>

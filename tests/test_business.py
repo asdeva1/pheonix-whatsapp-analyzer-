@@ -136,16 +136,16 @@ def reviewed(database):  # noqa: F811
 def test_the_report_uses_the_low_cost_model_unless_sonnet_is_chosen(database):  # noqa: F811
     c, url, cheap, dear = reviewed(database)
     page = c.get(url + "/report").text
-    assert "Sonnet report" in page and "₹20" in page
+    assert "Deep report" in page and "₹20" in page
     before = len(cheap.prompts)
     c.post(url + "/report", data={"csrf": csrf(c), "run": 1})
     assert len(cheap.prompts) == before + 1 and not dear.prompts
-    c.post(url + "/report", data={"csrf": csrf(c), "run": 1, "level": "sonnet"})
+    c.post(url + "/report", data={"csrf": csrf(c), "run": 1, "level": "deep"})
     assert len(dear.prompts) == 1
     log = c.get("/audit").text
     assert "report.sonnet" in log and "₹20" in log
     usage = c.get("/users").text
-    assert "1 analysis" in usage and "1 Sonnet report" in usage
+    assert "1 analysis" in usage and "1 deep report" in usage
 
 
 def test_without_a_sonnet_key_there_is_no_upgrade(database):  # noqa: F811
@@ -153,7 +153,7 @@ def test_without_a_sonnet_key_there_is_no_upgrade(database):  # noqa: F811
     url = loaded(c)
     ask(c, url)
     jobs[0]()
-    assert "Sonnet report" not in c.get(url + "/report").text
+    assert "Deep report" not in c.get(url + "/report").text
 
 
 def test_review_in_the_menu_opens_the_latest_finished_run(database):  # noqa: F811

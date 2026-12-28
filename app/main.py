@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users, website
-from . import credits, excluded
+from . import engines, credits, excluded
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -63,6 +63,12 @@ def create_first_user(database: Database) -> None:
     create_user(database, name, password, actor="setup")
 
 
+# Cases dashboard filters: the stages each one shows.
+CASE_VIEWS = {"consent": ("Needs consent", ("Needs consent",)), "link": ("To link", ("Consent recorded",)),
+              "ask": ("Ready to ask", ("Ask", "Analysing")), "review": ("To review", ("Review",)),
+              "done": ("Reviewed", ("Reviewed",))}
+
+
 def setup_app(message: str) -> FastAPI:
     """Serves only the reason the app cannot start."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -88,6 +94,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
 
+    pages.env.filters.update(engine=engines.label, plain=engines.clean)
     pages.env.globals.update(highlight=triggers.highlight, matches=triggers.matches, assets=ASSETS)
     alerts: dict = {}   # flagged-message count per case, recounted only when its messages or triggers change
 
@@ -242,6 +249,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         runs = per_case("SELECT case_id, COUNT(*) AS n FROM ai_runs GROUP BY case_id")
         active = per_case("SELECT case_id, COUNT(*) AS n FROM ai_runs WHERE status IN ('running', 'queued') "
                           "GROUP BY case_id")
+        chats = per_case("SELECT case_id, COUNT(*) AS n FROM imports GROUP BY case_id")
+        left_out = per_case("SELECT case_id, COUNT(*) AS n FROM chat_exclusions GROUP BY case_id")
         review = per_case("SELECT r.case_id, COUNT(*) AS n FROM ai_findings f JOIN ai_runs r ON r.id = f.run_id "
                           "WHERE f.verdict = '' GROUP BY r.case_id")
         cases = []
@@ -260,7 +269,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             else:
                 stage = ("Reviewed", "/report", "Open report", 100, "go")
             cases.append(dict(row) | {"stage": stage, "messages": messages.get(i, 0),
-                                      "active": active.get(i, 0), "review": review.get(i, 0)})
+                                      "active": active.get(i, 0), "review": review.get(i, 0),
+                                      "chats": chats.get(i, 0), "excluded": left_out.get(i, 0)})
         return cases
 
     @app.get("/")
@@ -281,14 +291,19 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         return render(request, "home.html", user, stats=stats, todo=todo, left=left, limit=limit)
 
     @app.get("/cases")
-    def cases_page(request: Request, q: str = "", user=Depends(current_user), con=Depends(conn, scope="function")):
+    def cases_page(request: Request, q: str = "", show: str = "", user=Depends(current_user),
+                   con=Depends(conn, scope="function")):
         cases = case_list(con, user)
-        stats = {"open": len(cases), "waiting": sum(c["stage"][1] == "/link" for c in cases),
-                 "review": sum(c["review"] for c in cases),
-                 "alerts": sum(alert_count(con, c["id"]) for c in cases if c["messages"])}
+        for c in cases:
+            c["alerts"] = alert_count(con, c["id"]) if c["messages"] else 0
+        show = show if show in CASE_VIEWS else ""
+        tabs = [(key, name, sum(c["stage"][0] in stages for c in cases)) for key, (name, stages) in CASE_VIEWS.items()]
         q = q.strip()
-        found = [c for c in cases if q.lower() in c["case_ref"].lower()]
-        return render(request, "cases.html", user, cases=found, stats=stats, q=q)
+        found = [c for c in cases if q.lower() in f"{c['case_ref']} {c['matter']} {c['holder_name']}".lower()
+                 and (not show or c["stage"][0] in CASE_VIEWS[show][1])]
+        stats = {"open": len(cases), "review": sum(c["review"] for c in cases),
+                 "alerts": sum(c["alerts"] for c in cases), "messages": sum(c["messages"] for c in cases)}
+        return render(request, "cases.html", user, cases=found, stats=stats, tabs=tabs, q=q, show=show)
 
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):

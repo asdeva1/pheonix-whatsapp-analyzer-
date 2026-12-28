@@ -13,8 +13,8 @@
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if stale %}<p class="warnbox">The confirmed findings changed after the analysis was written, so it was removed. Write it again.</p>{% endif %}
 {% if findings and writer %}<form method="post" action="/cases/{{ case.id }}/report"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="run" value="{{ run.id }}">
-<button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span>
-{% if upgrade %}<p><button class="quiet" name="level" value="sonnet">Sonnet report · {{ "%d credits"|format(deep_credits) if deep_credits else "₹" ~ upgrade_price }}</button> <span class="muted">A more careful write-up with {{ upgrade }}. {{ "Credits come back if it cannot be written." if deep_credits else "₹" ~ upgrade_price ~ " is added to your account when it is written." }}</span></p>{% endif %}</form>{% endif %}</div>
+<button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer|engine }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span>
+{% if upgrade %}<p><button class="quiet" name="level" value="deep">Deep report · {{ "%d credits"|format(deep_credits) if deep_credits else "₹" ~ upgrade_price }}</button> <span class="muted">A more careful write-up with {{ upgrade|engine }}. {{ "Credits come back if it cannot be written." if deep_credits else "₹" ~ upgrade_price ~ " is added to your account when it is written." }}</span></p>{% endif %}</form>{% endif %}</div>
 <article class="report">
 <header><strong>Smartclues Technologies LLP</strong><span>Confidential</span></header>
 <h1>WhatsApp examination report: {{ case.case_ref }}</h1>
@@ -25,7 +25,7 @@
 <tr><th>Account holder</th><td>{{ case.holder_name }}, {{ case.holder_number }}</td></tr>
 <tr><th>Scope</th><td>{{ case.scope_chats }}, {{ case.scope_from }} to {{ case.scope_to }}</td></tr></table>
 {% if analysis %}<h2>Summary</h2><p class="body">{{ analysis.summary }}</p>
-<p class="muted">This summary and the analysis below were drafted by AI ({{ analysis.model }}) from the confirmed findings, at the request of {{ analysis.by }}, {{ analysis.at }} (UTC). The examiner must check them against the messages before signing.</p>{% endif %}
+<p class="muted">This summary and the analysis below were drafted by AI ({{ analysis.model|engine }}) from the confirmed findings, at the request of {{ analysis.by }}, {{ analysis.at }} (UTC). The examiner must check them against the messages before signing.</p>{% endif %}
 <h2>Findings confirmed by an examiner</h2>
 {% for f in findings %}{% set extra = analysis.findings.get(loop.index|string) if analysis else none %}<section><h3>{{ loop.index }}. {{ f.finding }}</h3>
 {% if extra %}<p>{{ extra.why }} <strong>Support: {{ extra.support }}.</strong></p>{% endif %}
@@ -48,7 +48,7 @@
 {% if imports %}<table><tr><th>Chat</th><th>Source</th><th>Messages kept</th><th>By, at (UTC)</th><th>SHA-256</th></tr>
 {% for i in imports %}<tr><td>{{ i.chat_name }}</td><td>{{ i.file_name }}</td><td>{{ i.kept }} of {{ i.found }}</td><td>{{ i.imported_by }}, {{ i.imported_at }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>{% endif %}
 <h2>Method, integrity and limitations</h2>
-{% if run %}<p>{{ run.model }}{% if run.engine.startswith("claude") %} (Anthropic cloud){% endif %}, prompt v{{ run.prompt_version }}, {{ run.mode }} mode: {{ run.selected or run.messages }} of {{ run.messages }} messages read{% if run.matched > run.selected %} ({{ run.matched }} matched the search; the limit left some out){% endif %}; {{ run.done - run.failed }} of {{ run.parts }} parts analysed; {{ run.status }}.</p>{% endif %}
+{% if run %}<p>{{ run.model|engine }}{% if run.engine.startswith("claude") %} (outside AI service){% endif %}, prompt v{{ run.prompt_version }}, {{ run.mode }} mode: {{ run.selected or run.messages }} of {{ run.messages }} messages read{% if run.matched > run.selected %} ({{ run.matched }} matched the search; the limit left some out){% endif %}; {{ run.done - run.failed }} of {{ run.parts }} parts analysed; {{ run.status }}.</p>{% endif %}
 <p>Audit log chain: {{ "intact" if intact else "BROKEN" }}. Latest entry {{ head.seq }}: <code>{{ head.hash }}</code><br>
 Report reference (SHA-256): <code>{{ reference }}</code></p>
 <ul><li>A language model can miss relevant messages and can be wrong. Only findings an examiner confirmed are listed.</li>

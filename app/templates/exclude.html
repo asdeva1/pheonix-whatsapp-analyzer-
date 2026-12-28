@@ -3,7 +3,7 @@
 <a class="button quiet" href="/cases/{{ case.id }}/ai">Back to Ask</a></div>
 {% if chats %}<form method="post" action="/cases/{{ case.id }}/exclude" class="two"><input type="hidden" name="csrf" value="{{ user.csrf }}">
 <section class="panel"><h2>Tick the chats to leave out</h2><table><tr><th>Chat</th><th>Messages</th><th>Status</th></tr>
-{% for c in chats %}<tr><td><label class="check"><input type="checkbox" name="chats" value="{{ c.id }}" {% if c.reason is not none %}checked{% endif %}> {{ c.chat_name }}</label></td><td>{{ c.kept }}</td>
+{% for c in chats %}<tr><td><label class="check"><input type="checkbox" name="chats" value="{{ c.id }}" {% if c.reason is not none or c.id == tick %}checked{% endif %}> {{ c.chat_name }}</label></td><td>{{ c.kept }}</td>
 <td><span class="pill{{ ' wait' if c.reason is not none else '' }}">{{ "Excluded" if c.reason is not none else "Included" }}</span></td></tr>{% endfor %}</table></section>
 <section class="panel"><h2>{{ excluded }} chat{{ "" if excluded == 1 else "s" }} excluded</h2>
 <p class="muted">Excluded chats are left out of AI analysis, the report and exports. They stay stored with their hashes and can be included again.</p>

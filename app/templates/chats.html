@@ -10,8 +10,9 @@
 <label class="check"><input type="checkbox" name="in_scope" value="yes" required> This chat is inside the consented scope</label>
 <button>Import</button></form></details>{% endif %}
 {% if imports %}<h2>Imported files</h2>
-<table><tr><th>Chat</th><th>Stored / in file</th><th>Date order</th><th>Source SHA-256</th></tr>
-{% for i in imports %}<tr><td><a href="?chat={{ i.id }}">{{ i.chat_name }}</a></td><td>{{ i.kept }} / {{ i.found }}</td><td>{{ orders.get(i.date_order, "Linked device") }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>
+<table><tr><th>Chat</th><th>Stored / in file</th><th>Date order</th><th>Source SHA-256</th><th>Analysis</th></tr>
+{% for i in imports %}<tr><td><a href="?chat={{ i.id }}">{{ i.chat_name }}</a></td><td>{{ i.kept }} / {{ i.found }}</td><td>{{ orders.get(i.date_order, "Linked device") }}</td><td><code>{{ i.file_sha256 }}</code></td>
+<td><span class="pill{{ ' wait' if i.id in left_out else '' }}">{{ "Excluded" if i.id in left_out else "Included" }}</span><br><a href="/cases/{{ case.id }}/exclude?chat={{ i.id }}">{{ "Change" if i.id in left_out else "Exclude" }}</a></td></tr>{% endfor %}</table>
 <h2>Messages</h2>
 <form method="get" class="search"><select name="chat" aria-label="Chat"><option value="0">All chats</option>
 {% for i in imports %}<option value="{{ i.id }}" {% if i.id == chat %}selected{% endif %}>{{ i.chat_name }}</option>{% endfor %}</select>
