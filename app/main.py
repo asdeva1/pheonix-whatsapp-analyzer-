@@ -350,9 +350,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):
-        with database.connect() as con:
-            balance = credits.balance(con, user["user_id"]) if credits.charged(con, user["org_id"]) else None
-        return render(request, "new_case.html", user, values={}, balance=balance, price=credits.CASE)
+        return render(request, "new_case.html", user, values={})
 
     @app.post("/cases")
     def create_case(request: Request, csrf: str = Form(), case_ref: str = Form(), matter: str = Form(),
@@ -372,10 +370,6 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         elif scope_from > scope_to:
             error = "The date range ends before it starts."
         if not error:
-            db.lock(con)
-            if why := credits.short(con, user["org_id"], user["user_id"], credits.CASE):
-                return render(request, "new_case.html", user, 402, values=values, error=why, price=credits.CASE,
-                              balance=credits.balance(con, user["user_id"]))
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
                        "created_by": user["username"], "created_at": audit.now(), "org_id": user["org_id"]}
             row = con.execute(
@@ -384,13 +378,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             if not row:
                 error = "That case ID already exists."
             else:
-                if not credits.charge(con, user["org_id"], user["user_id"], credits.CASE, f"Case opened · {values['case_ref']}",
-                                      f"case:{row['id']}", user["username"]):
-                    raise HTTPException(409, "Not enough credits")
                 audit.record(con, user["username"], "case.created", values["case_ref"])
                 return RedirectResponse(f"/cases/{row['id']}", 303)
-        return render(request, "new_case.html", user, 400, values=values, error=error, price=credits.CASE,
-                      balance=credits.balance(con, user["user_id"]) if credits.charged(con, user["org_id"]) else None)
+        return render(request, "new_case.html", user, 400, values=values, error=error)
 
     def load_case(con, case_id: int, user):
         """Every case page comes through here. A case the user may not see looks like no case."""

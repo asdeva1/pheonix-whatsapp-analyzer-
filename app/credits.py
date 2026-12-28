@@ -19,7 +19,6 @@ GST = 18   # percent, added to the price when money is paid
 
 PLANS = {"payg": ("Pay as you go", 0, 0), "examiner": ("Examiner", 499, 300), "team": ("Team", 3999, 3000)}
 PACKS = [(500, 500), (2000, 2200), (5000, 5750), (20000, 24000)]   # rupees, credits
-CASE = 200
 QUICK = 10
 FULL = 40          # for each 5,000 messages
 DEEP_REPORT = 60
@@ -247,7 +246,7 @@ def router(*, conn, current_user, owner_user, check_csrf, render, gateway=None) 
         me = user["user_id"]
         pays = charged(con, user["org_id"])
         data = {"pays": pays, "online": bool(gateway), "test_mode": bool(gateway) and getattr(gateway, "test_mode", False), "packs": PACKS, "gst": GST, "minimum": MIN_TOPUP,
-                "prices": {"case": CASE, "quick": QUICK, "full": FULL, "deep": DEEP_REPORT, "upto": QUICK_UP_TO}}
+                "prices": {"quick": QUICK, "full": FULL, "deep": DEEP_REPORT, "upto": QUICK_UP_TO}}
         if pays:
             have = balance(con, me)
             plan = PLANS[con.execute("SELECT plan FROM users WHERE id = ?", (me,)).fetchone()["plan"]]

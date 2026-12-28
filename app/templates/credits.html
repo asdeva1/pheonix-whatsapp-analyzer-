@@ -16,7 +16,7 @@
 <p class="muted">UPI, debit card, credit card or netbanking. You pay on a secure payment page; GST of {{ gst }}% is added. Phoenix never sees your card or bank details.</p>{% else %}<button>Request top-up</button></form>
 <p class="muted">Pay by bank transfer or UPI. Smartclues adds the credits after payment is received. Prices before GST.</p>{% endif %}{% endif %}</section>{% endif %}
 <section class="panel"><h2>What credits buy</h2><table><tr><th>Action</th><th>Credits</th></tr>
-<tr><td>Open a case</td><td>{{ prices.case }}</td></tr><tr><td>Quick question, up to {{ "{:,}".format(prices.upto) }} related messages</td><td>{{ prices.quick }}</td></tr>
+<tr><td>Open a case</td><td>Free</td></tr><tr><td>Quick question, up to {{ "{:,}".format(prices.upto) }} related messages</td><td>{{ prices.quick }}</td></tr>
 <tr><td>Full analysis, for each 5,000 messages</td><td>{{ prices.full }}</td></tr><tr><td>Deep report</td><td>{{ prices.deep }}</td></tr>
 <tr><td>Export, hash certificate, download</td><td>Free</td></tr></table></section></div>
 {% if pays %}<section class="panel"><h2>History</h2><div class="scroll"><table class="rows"><tr><th>When (UTC)</th><th>What</th><th>Credits</th><th>Paid before GST</th><th>Balance</th><th>Receipt</th></tr>

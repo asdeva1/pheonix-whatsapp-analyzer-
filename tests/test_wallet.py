@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app import credits
 from app.main import create_app
 from test_app import count, csrf, database, make_case  # noqa: F401
-from test_credits import NEW, TEMP, balance, cloud, give, site  # noqa: F401
+from test_credits import NEW, TEMP, analyse, balance, cloud, give, ready, site  # noqa: F401
 
 
 def colleague(owner, north, name="ravi@example.test"):
@@ -31,9 +31,9 @@ def test_one_persons_credits_cannot_be_spent_by_another(site):
     owner, north = site
     ravi = colleague(owner, north)
     give(owner, 500)   # to north
-    assert make_case(ravi, case_ref="R-1").status_code == 402
-    assert make_case(north, case_ref="N-1").status_code == 303
-    assert balance(north) == 300 and balance(ravi, uid(ravi, "ravi@example.test")) == 0
+    refused = analyse(ravi, ready(ravi, "R-1"))
+    assert refused.status_code == 400 and count(ravi, "ai_runs") == 0
+    assert balance(north) == 500 and balance(ravi, uid(ravi, "ravi@example.test")) == 0
 
 
 def test_the_owner_has_no_way_to_take_or_move_credits(site):

@@ -72,7 +72,7 @@ def test_only_the_service_owner_sees_the_admin_menu(site):
 def test_asking_shows_the_estimated_credits_before_anything_runs(site, cloud):
     owner, north = site
     give(owner, 300)
-    url = ready(north)               # 200 spent on the case
+    url = ready(north)
     ask = north.get(url + "/ai").text
     assert "Ask · see estimate" in ask and "for each 5,000" not in ask
     before = balance(north)
@@ -86,7 +86,7 @@ def test_asking_shows_the_estimated_credits_before_anything_runs(site, cloud):
 
 def test_a_low_balance_offers_credits_instead_of_running(site):
     owner, north = site
-    give(owner, credits.CASE + 25)
+    give(owner, 25)
     url = ready(north)
     page = analyse(north, url).text
     assert "Add credits" in page and "Run analysis" not in page and "at least 15" in page
