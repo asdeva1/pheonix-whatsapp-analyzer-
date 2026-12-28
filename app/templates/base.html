@@ -5,9 +5,10 @@
 <body class="{% block bodyclass %}{{ 'app' if user else 'signin' }}{% endblock %}">
 {% if user %}{% from "_icons.html" import icon %}<nav><a class="brand" href="/"><strong>Phoenix</strong><small>{{ user.org_name }}{% if case is defined and case %} · {{ case.case_ref }}{% endif %}</small></a>
 <span class="group">Work</span>
-<a href="/" {% if step == "home" %}class="on"{% endif %}>{{ icon("home") }}Home</a>
+<a href="/" {% if step == "home" %}class="on"{% endif %}>{{ icon("home") }}Dashboard</a>
 <a href="/cases" {% if step == "cases" %}class="on"{% endif %}>{{ icon("cases") }}Cases</a>
-<a href="/credits" {% if step == "credits" %}class="on"{% endif %}>{{ icon("file") }}Credits</a>
+<a href="/credits" {% if step == "credits" %}class="on"{% endif %}>{{ icon("money") }}Credits</a>
+<a href="/account" {% if step == "account" %}class="on"{% endif %}>{{ icon("users") }}My account</a>
 {% if case is defined and case %}{% set case_url = "/cases/%d"|format(case.id) %}<span class="group">This case</span>
 <a href="{{ case_url }}" {% if step == "case" %}class="on"{% endif %}>{{ icon("case") }}Overview</a>
 <a href="{{ case_url }}/link" {% if step == "link" %}class="on"{% endif %}>{{ icon("link") }}Link phone</a>
@@ -15,11 +16,11 @@
 <a href="{{ case_url }}/review" {% if step == "review" %}class="on"{% endif %}>{{ icon("review") }}Review</a>
 <a href="{{ case_url }}/report" {% if step == "report" %}class="on"{% endif %}>{{ icon("report") }}Report</a>
 <a href="{{ case_url }}/exclude" {% if step == "exclude" %}class="on"{% endif %}>{{ icon("cross") }}Exclude chats</a>
-{% elif user.role == "admin" %}<span class="group">Admin</span>
+{% elif user.platform %}<span class="group">Admin</span>
 <a href="/admin" {% if step == "admin" %}class="on"{% endif %}>{{ icon("secrecy") }}Admin panel</a>
 <a href="/users" {% if step == "users" %}class="on"{% endif %}>{{ icon("users") }}Users</a>
-<a href="/audit">{{ icon("audit") }}Audit log</a>{% if user.platform %}<a href="/platform/signups" {% if step == "signups" %}class="on"{% endif %}>{{ icon("review") }}Verification{% if user.signups %}<b class="badge">{{ user.signups }}</b>{% endif %}</a><a href="/platform" {% if step == "platform" %}class="on"{% endif %}>{{ icon("cases") }}Agencies</a>{% endif %}{% endif %}
-<div class="me"><a href="/account">My account</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Sign out {{ user.username }}</button></form></div></nav>{% endif %}
-<div class="page">{% if user and case is defined and case and step != "link" %}<a class="strip" hidden href="/cases/{{ case.id }}/link" data-strip="/cases/{{ case.id }}/link/progress"><span></span><progress max="100" value="0"></progress><b>View status</b></a>{% endif %}{% if user and case is defined and case and not (running_run is defined and running_run) %}<a class="strip" hidden href="/cases/{{ case.id }}/ai" data-analysis-strip="/cases/{{ case.id }}/ai/progress"><span></span><progress max="100" value="0"></progress><b>View analysis</b></a>{% endif %}<main>{% if error and self.bodyclass()|trim != "split-login" %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<a href="/audit">{{ icon("audit") }}Audit log</a><a href="/platform/signups" {% if step == "signups" %}class="on"{% endif %}>{{ icon("review") }}Verification{% if user.signups %}<b class="badge">{{ user.signups }}</b>{% endif %}</a><a href="/platform/resets" {% if step == "resets" %}class="on"{% endif %}>{{ icon("secrecy") }}Password resets{% if user.resets %}<b class="badge">{{ user.resets }}</b>{% endif %}</a><a href="/platform" {% if step == "platform" %}class="on"{% endif %}>{{ icon("cases") }}Agencies</a>{% endif %}
+<div class="me">{% if user.balance is not none %}<a class="wallet" href="/credits"><small>Credit balance</small><b>{{ "{:,}".format(user.balance) }}</b></a>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Sign out {{ user.username }}</button></form></div></nav>{% endif %}
+<div class="page">{% if user and case is defined and case and step != "link" %}<a class="strip" hidden href="/cases/{{ case.id }}/link" data-strip="/cases/{{ case.id }}/link/progress"><span></span><progress max="100" value="0"></progress><b>View status</b></a>{% endif %}{% if user and case is defined and case and not (running_run is defined and running_run) %}<a class="strip" hidden href="/cases/{{ case.id }}/ai" data-analysis-strip="/cases/{{ case.id }}/ai/progress"><span></span><progress max="100" value="0"></progress><b>View analysis</b></a>{% endif %}<main>{% block pageerror %}{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{% endblock %}{% block body %}{% endblock %}</main>
 <footer>Phoenix WhatsApp Analyzer · Smartclues Technologies LLP</footer></div>
 </body></html>

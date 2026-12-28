@@ -38,7 +38,7 @@ def test_forgot_password_tells_nothing_about_who_exists(database):  # noqa: F811
     app, _ = people(database)
     real, unknown = forgot(app, "ravi"), forgot(app, "nobody")
     assert real.status_code == unknown.status_code == 200
-    assert real.text == unknown.text and "your administrator has the request" in real.text
+    assert real.text == unknown.text and "Request received" in real.text
     forgot(app, "ravi")
     assert one(database, "SELECT COUNT(*) AS n FROM audit WHERE action = 'password.reset_requested'")["n"] == 1
 
@@ -86,7 +86,7 @@ def test_home_and_the_case_list_are_separate_pages(database):  # noqa: F811
     boss = sign_in("boss")
     make_case(boss)
     home = boss.get("/").text
-    assert "Continue working" in home and "SC-TEST-001" in home
+    assert "Recent cases" in home and "SC-TEST-001" in home
     assert "SC-TEST-001" in boss.get("/cases?q=test-001").text
     assert "SC-TEST-001" not in boss.get("/cases?q=nothing").text
 

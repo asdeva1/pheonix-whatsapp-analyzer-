@@ -16,6 +16,7 @@ QUICK = 10
 FULL = 40          # for each 5,000 messages
 DEEP_REPORT = 60
 QUICK_UP_TO = 1000
+MIN_TOPUP, MAX_TOPUP = 500, 1_000_000
 
 
 def price(mode: str, messages: int) -> int:
@@ -110,6 +111,23 @@ def charge(con, org_id, amount: int, what: str, ref: str, by: str) -> bool:
     return True
 
 
+def by_month(con, org_id, months=6) -> list:
+    """(month, credits used) for the latest months, oldest first. Returned credits are taken off."""
+    year, month = int(audit.now()[:4]), int(audit.now()[5:7])
+    wanted = [f"{year + (month - 1 - back) // 12:04d}-{(month - 1 - back) % 12 + 1:02d}"
+              for back in range(months - 1, -1, -1)]
+    rows = con.execute("SELECT substr(made_at, 1, 7) AS m, SUM(amount) AS n FROM credit_ledger WHERE org_id = ? "
+                       "AND ref <> '' AND ref NOT LIKE 'topup:%' GROUP BY substr(made_at, 1, 7)", (org_id,)).fetchall()
+    used = {r["m"]: max(0, -int(r["n"])) for r in rows}
+    return [(m, used.get(m, 0)) for m in wanted]
+
+
+def paid_for(con, org_id) -> dict:
+    """Rupees paid for each requested top-up, by the reference in the ledger."""
+    return {f"topup:{r['id']}": r["rupees"] for r in con.execute(
+        "SELECT id, rupees FROM topup_requests WHERE org_id = ? AND done_by <> ''", (org_id,)).fetchall()}
+
+
 def used_this_month(con, org_id) -> int:
     return -int(con.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM credit_ledger WHERE org_id = ? "
                             "AND ref <> '' AND ref NOT LIKE 'topup:%' AND made_at >= ?",
@@ -131,6 +149,9 @@ def router(*, conn, current_user, admin_user, owner_user, check_csrf, render) ->
 
     @routes.get("/credits")
     def page(request: Request, user=User, con=Db):
+        return credits_page(request, user, con)
+
+    def credits_page(request, user, con, status=200, error=None):
         org = user["org_id"]
         pays = charged(con, org)
         data = {"pays": pays, "packs": PACKS, "prices": {"case": CASE, "quick": QUICK, "full": FULL,
@@ -138,28 +159,41 @@ def router(*, conn, current_user, admin_user, owner_user, check_csrf, render) ->
         if pays:
             have = balance(con, org)
             plan = PLANS[con.execute("SELECT plan FROM organisations WHERE id = ?", (org,)).fetchone()["plan"]]
+            paid, year, bought, rupees = paid_for(con, org), audit.now()[:4], 0, 0
+            for row in con.execute("SELECT amount, ref FROM credit_ledger WHERE org_id = ? AND amount > 0 "
+                                   "AND ref LIKE 'topup:%' AND made_at >= ?", (org, year)).fetchall():
+                bought, rupees = bought + row["amount"], rupees + paid.get(row["ref"], 0)
             rows, running = [], have
             for row in con.execute("SELECT * FROM credit_ledger WHERE org_id = ? ORDER BY id DESC LIMIT 100",
                                    (org,)).fetchall():
-                rows.append(dict(row) | {"after": running})
+                rows.append(dict(row) | {"after": running, "paid": paid.get(row["ref"])})
                 running -= row["amount"]
-            data |= {"balance": have, "plan": plan, "used": used_this_month(con, org), "rows": rows,
+            data |= {"balance": have, "plan": plan, "used": used_this_month(con, org), "rows": rows, "bought": bought, "rupees": rupees,
                      "waiting": con.execute("SELECT * FROM topup_requests WHERE org_id = ? AND done_by = '' "
                                             "ORDER BY id", (org,)).fetchall()}
-        return render(request, "credits.html", user, **data)
+        return render(request, "credits.html", user, status, error=error, **data)
 
     @routes.post("/credits/request")
-    def ask(csrf: str = Form(), pack: int = Form(), user=Admin, con=Db):
+    def ask(request: Request, csrf: str = Form(), pack: str = Form(""), amount: str = Form(""), user=User, con=Db):
         check_csrf(user, csrf)
-        if not 0 <= pack < len(PACKS) or not charged(con, user["org_id"]):
+        if not charged(con, user["org_id"]):
+            raise HTTPException(404, "No such pack")
+        own = amount.strip().replace(",", "")
+        if own:   # an amount of their own buys one credit for each rupee
+            if not (own.isascii() and own.isdigit() and len(own) <= 7 and MIN_TOPUP <= int(own) <= MAX_TOPUP):
+                return credits_page(request, user, con, 400,
+                                    f"Enter a whole amount from ₹{MIN_TOPUP:,} to ₹{MAX_TOPUP:,}.")
+            rupees = bought = int(own)
+        elif pack in [str(i) for i in range(len(PACKS))]:
+            rupees, bought = PACKS[int(pack)]
+        else:
             raise HTTPException(404, "No such pack")
         db.lock(con)
         if not con.execute("SELECT id FROM topup_requests WHERE org_id = ? AND done_by = ''",
                            (user["org_id"],)).fetchone():   # one waiting request at a time
-            rupees, amount = PACKS[pack]
             con.execute("INSERT INTO topup_requests (org_id, rupees, credits, asked_by, asked_at) "
-                        "VALUES (?,?,?,?,?)", (user["org_id"], rupees, amount, user["username"], audit.now()))
-            audit.record(con, user["username"], "credits.requested", f"{amount} for ₹{rupees}")
+                        "VALUES (?,?,?,?,?)", (user["org_id"], rupees, bought, user["username"], audit.now()))
+            audit.record(con, user["username"], "credits.requested", f"{bought} for ₹{rupees}")
         return RedirectResponse("/credits", 303)
 
     @routes.post("/platform/{org_id}/plan")

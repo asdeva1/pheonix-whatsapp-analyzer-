@@ -46,7 +46,7 @@ def test_nothing_is_read_until_the_examiner_accepts_the_estimate(database):  # n
     cloud = Cloud()
     c, url = cloud_client(database, cloud)
     page = ask(c, url, engine="claude", mode="full")
-    assert page.status_code == 200 and "Estimated cost" in page.text and "Start analysis" in page.text
+    assert page.status_code == 200 and "Estimated credits" in page.text and "AI cost to you" in page.text and "Run analysis" in page.text
     assert cloud.prompts == [] and count(c, "ai_runs") == 0
     assert ask(c, url, engine="claude", mode="full", confirm="yes").status_code == 303
     assert count(c, "ai_runs") == 1

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import admin, ai, audit, chats, db, export, linked, report, security, signup, triggers, usage, users, website
-from . import engines, credits, excluded
+from . import engines, credits, excluded, reset
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -63,10 +63,12 @@ def create_first_user(database: Database) -> None:
     create_user(database, name, password, actor="setup")
 
 
-# Cases dashboard filters: the stages each one shows.
-CASE_VIEWS = {"consent": ("Needs consent", ("Needs consent",)), "link": ("To link", ("Consent recorded",)),
-              "ask": ("Ready to ask", ("Ask", "Analysing")), "review": ("To review", ("Review",)),
-              "done": ("Reviewed", ("Reviewed",))}
+# Cases dashboard filters and the stage names shown there.
+CASE_VIEWS = {"analysed": ("Analysed", lambda c: c["runs"]),
+              "you": ("Needs you", lambda c: c["stage"][0] in ("Needs consent", "Consent recorded", "Review")),
+              "ready": ("Report ready", lambda c: c["stage"][0] == "Reviewed")}
+STAGE_NAMES = {"Consent recorded": "Waiting to link phone", "Ask": "Ready to ask", "Review": "Findings to review",
+               "Reviewed": "Report ready"}
 
 
 def setup_app(message: str) -> FastAPI:
@@ -117,8 +119,12 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def current_user(request: Request):
         with database.connect() as con:
             session = security.load_session(con, request.cookies.get(COOKIE))
-            if session and session["platform"]:   # for the badge in the menu
-                session = dict(session) | {"signups": signup.waiting_to_verify(con)}
+            if session:
+                session = dict(session) | {"balance": None}
+                if session["platform"]:   # for the badges in the menu
+                    session |= {"signups": signup.waiting_to_verify(con), "resets": reset.waiting(con)}
+                elif not request.url.path.endswith("/progress") and credits.charged(con, session["org_id"]):
+                    session["balance"] = credits.balance(con, session["org_id"])
         if not session:
             raise NotSignedIn
         if session["must_change"] and request.url.path not in ("/account", "/account/password", "/logout"):
@@ -224,9 +230,13 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             audit.record(con, username[:signup.MAX_EMAIL], "login.failed")
             return render(request, "login.html", status=401,
                           error="Sign-in failed. After 5 wrong tries the account locks for 15 minutes.")
-        con.execute("UPDATE users SET failed = 0, locked_until = 0, reset_requested = '' WHERE id = ?", (user["id"],))
-        token = security.create_session(con, user["id"])
+        con.execute("UPDATE users SET failed = 0, locked_until = 0 WHERE id = ?", (user["id"],))
+        reset.close(con, user["id"])   # they remembered it
         audit.record(con, user["username"], "login.ok")
+        return signed_in(con, user["id"])
+
+    def signed_in(con, user_id):
+        token = security.create_session(con, user_id)
         response = RedirectResponse("/", 303)
         response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="strict", path="/")
         return response
@@ -274,7 +284,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                 stage = ("Review", "/ai", "Open results", 80, "wait")
             else:
                 stage = ("Reviewed", "/report", "Open report", 100, "go")
-            cases.append(dict(row) | {"stage": stage, "messages": messages.get(i, 0),
+            cases.append(dict(row) | {"stage": stage, "stage_name": STAGE_NAMES.get(stage[0], stage[0]),
+                                      "runs": runs.get(i, 0), "messages": messages.get(i, 0),
                                       "active": active.get(i, 0), "review": review.get(i, 0),
                                       "chats": chats.get(i, 0), "excluded": left_out.get(i, 0)})
         return cases
@@ -289,12 +300,21 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     def dashboard(request, user, con):
         cases = case_list(con, user)
-        stats = {"open": len(cases), "running": sum(c["active"] for c in cases),
-                 "review": sum(c["review"] for c in cases)}
-        limit = 0 if credits.charged(con, user["org_id"]) else usage.monthly_limit()
-        left = max(0, limit - usage.analyses(con, user["username"])) if limit else None
-        todo = [c for c in cases if c["stage"][3] < 100][:6]
-        return render(request, "home.html", user, stats=stats, todo=todo, left=left, limit=limit)
+        pays = credits.charged(con, user["org_id"])
+        limit = 0 if pays else usage.monthly_limit()
+        done = usage.analyses(con, user["username"])
+        stats = {"open": len(cases), "analysed": sum(bool(c["runs"]) for c in cases),
+                 "review": sum(c["review"] for c in cases), "analyses": done, "limit": limit,
+                 "left": max(0, limit - done) if limit else None}
+        months = []
+        if pays:
+            stats["used"] = credits.used_this_month(con, user["org_id"])
+            stats["balance"] = credits.balance(con, user["org_id"])
+            used = credits.by_month(con, user["org_id"])
+            top = max(n for _, n in used) or 1
+            months = [{"name": date(int(m[:4]), int(m[5:]), 1).strftime("%b"), "used": n,
+                       "x": 14 + i * 56, "h": max(2, round(n / top * 140))} for i, (m, n) in enumerate(used)]
+        return render(request, "home.html", user, stats=stats, recent=cases[:5], months=months, pays=pays)
 
     @app.get("/cases")
     def cases_page(request: Request, q: str = "", show: str = "", user=Depends(current_user),
@@ -303,17 +323,31 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         for c in cases:
             c["alerts"] = alert_count(con, c["id"]) if c["messages"] else 0
         show = show if show in CASE_VIEWS else ""
-        tabs = [(key, name, sum(c["stage"][0] in stages for c in cases)) for key, (name, stages) in CASE_VIEWS.items()]
+        tabs = [(key, name, sum(bool(wanted(c)) for c in cases)) for key, (name, wanted) in CASE_VIEWS.items()]
         q = q.strip()
         found = [c for c in cases if q.lower() in f"{c['case_ref']} {c['matter']} {c['holder_name']}".lower()
-                 and (not show or c["stage"][0] in CASE_VIEWS[show][1])]
-        stats = {"open": len(cases), "review": sum(c["review"] for c in cases),
-                 "alerts": sum(c["alerts"] for c in cases), "messages": sum(c["messages"] for c in cases)}
-        return render(request, "cases.html", user, cases=found, stats=stats, tabs=tabs, q=q, show=show)
+                 and (not show or CASE_VIEWS[show][1](c))]
+        return render(request, "cases.html", user, cases=found, total=len(cases), tabs=tabs, q=q, show=show)
+
+    @app.get("/analyses")
+    def analyses_page(request: Request, user=Depends(current_user), con=Depends(conn, scope="function")):
+        refs = {c["id"]: c["case_ref"] for c in case_list(con, user)}
+        rows = con.execute(   # the same runs that usage.analyses counts
+            "SELECT r.id, r.case_id, r.question, r.status, r.created_at, (SELECT COUNT(*) FROM ai_findings f "
+            "WHERE f.run_id = r.id AND f.verdict = '') AS open, (SELECT COUNT(*) FROM ai_findings f "
+            "WHERE f.run_id = r.id) AS found FROM ai_runs r WHERE r.created_by = ? AND r.created_at >= ? "
+            "AND r.engine <> 'local' AND NOT (r.done = 0 AND r.status IN ('failed', 'interrupted', 'stopped')) "
+            "ORDER BY r.id DESC", (user["username"], audit.now()[:7])).fetchall()
+        rows = [dict(r) | {"ref": refs[r["case_id"]]} for r in rows if r["case_id"] in refs]
+        limit = 0 if credits.charged(con, user["org_id"]) else usage.monthly_limit()
+        return render(request, "analyses.html", user, rows=rows, used=usage.analyses(con, user["username"]),
+                      limit=limit)
 
     @app.get("/cases/new")
     def new_case(request: Request, user=Depends(current_user)):
-        return render(request, "new_case.html", user, values={})
+        with database.connect() as con:
+            balance = credits.balance(con, user["org_id"]) if credits.charged(con, user["org_id"]) else None
+        return render(request, "new_case.html", user, values={}, balance=balance, price=credits.CASE)
 
     @app.post("/cases")
     def create_case(request: Request, csrf: str = Form(), case_ref: str = Form(), matter: str = Form(),
@@ -335,7 +369,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         if not error:
             db.lock(con)
             if why := credits.short(con, user["org_id"], credits.CASE):
-                return render(request, "new_case.html", user, 402, values=values, error=why)
+                return render(request, "new_case.html", user, 402, values=values, error=why, price=credits.CASE,
+                              balance=credits.balance(con, user["org_id"]))
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
                        "created_by": user["username"], "created_at": audit.now(), "org_id": user["org_id"]}
             row = con.execute(
@@ -349,7 +384,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                     raise HTTPException(409, "Not enough credits")
                 audit.record(con, user["username"], "case.created", values["case_ref"])
                 return RedirectResponse(f"/cases/{row['id']}", 303)
-        return render(request, "new_case.html", user, 400, values=values, error=error)
+        return render(request, "new_case.html", user, 400, values=values, error=error, price=credits.CASE,
+                      balance=credits.balance(con, user["org_id"]) if credits.charged(con, user["org_id"]) else None)
 
     def load_case(con, case_id: int, user):
         """Every case page comes through here. A case the user may not see looks like no case."""
@@ -482,6 +518,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
 
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
+    app.include_router(reset.router(conn=conn, owner_user=owner_user, check_csrf=check_csrf, render=render,
+                                    signed_in=signed_in))
     app.include_router(website.router(conn=conn, render=render))
     app.include_router(signup.router(conn=conn, owner_user=owner_user, check_csrf=check_csrf, render=render))
     app.include_router(excluded.router(conn=conn, current_user=current_user, check_csrf=check_csrf,

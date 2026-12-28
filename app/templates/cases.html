@@ -1,18 +1,11 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "cases" %}{% block body %}
-<div class="bar"><div><h1>Cases</h1><span class="muted">Where every case stands and what it needs next</span></div>
+<div class="bar"><div><h1>{{ "Cases analysed" if show == "analysed" else "Cases" }}</h1><span class="muted">Select a case to open it</span></div>
 <a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div>
-<div class="stats icons"><div class="teal">{{ icon("cases", 28) }}<p><b>{{ stats.open }}</b>Open cases</p></div>
-<div class="blue">{{ icon("lines", 28) }}<p><b>{{ "{:,}".format(stats.messages) }}</b>Messages copied</p></div>
-<div class="violet">{{ icon("review", 28) }}<p><b>{{ stats.review }}</b>Findings to review</p></div>
-<div class="amber">{{ icon("flag", 28) }}<p><b>{{ stats.alerts }}</b>Watch alerts</p></div></div>
-<div class="toolbar"><div class="filters"><a class="chip button{% if not show %} on{% endif %}" href="/cases">All · {{ stats.open }}</a>
+<div class="toolbar"><div class="filters"><a class="chip button{% if not show %} on{% endif %}" href="/cases">All · {{ total }}</a>
 {% for key, name, count in tabs %}<a class="chip button{% if show == key %} on{% endif %}" href="/cases?show={{ key }}">{{ name }} · {{ count }}</a>{% endfor %}</div>
 <form method="get" action="/cases" class="search" role="search"><input type="hidden" name="show" value="{{ show }}"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search cases" placeholder="Case, matter or holder"><button class="quiet">{{ icon("search") }}Search</button></form></div>
-<div class="caselist">{% for c in cases %}{% set at_step = {5: 0, 20: 1, 40: 2, 60: 2, 80: 3, 100: 5}[c.stage[3]] %}<article class="caserow">
-<div class="who"><a href="/cases/{{ c.id }}"><b>{{ c.case_ref }}</b></a><span>{{ c.matter }}</span><small>{{ c.holder_name }} · opened {{ c.created_at[:10] }} by {{ c.created_by }}</small></div>
-<div class="track"><span class="pill {{ c.stage[4] }}">{{ c.stage[0] }}</span>
-<ol aria-label="Step {{ at_step }} of 5 done">{% for name in ["Consent", "Link", "Ask", "Review", "Report"] %}<li class="{{ 'done' if loop.index0 < at_step else 'now' if loop.index0 == at_step else '' }}">{{ name }}</li>{% endfor %}</ol></div>
-<div class="facts"><span>{{ c.chats }} chat{{ "" if c.chats == 1 else "s" }} · {{ "{:,}".format(c.messages) }} messages</span>
-<span>{% if c.alerts %}<span class="flag">⚑ {{ c.alerts }} alert{{ "" if c.alerts == 1 else "s" }}</span>{% endif %}{% if c.review %} {{ c.review }} to review{% endif %}{% if c.excluded %} · {{ c.excluded }} excluded{% endif %}</span></div>
-<a class="button{{ ' quiet' if c.stage[3] == 100 else '' }}" href="/cases/{{ c.id }}{{ c.stage[1] }}">{{ c.stage[2] }}</a></article>
-{% else %}<p class="panel">{{ "No case matches." if q or show else "No cases yet. Start with New case." }}</p>{% endfor %}</div>{% endblock %}
+<section class="panel"><div class="scroll"><table class="rows"><tr><th>Case</th><th>Opened</th><th>Stage</th><th>Messages</th><th></th></tr>
+{% for c in cases %}<tr class="caserow"><td><a href="/cases/{{ c.id }}"><b>{{ c.case_ref }}</b></a><br><span class="muted">{{ c.matter }} · {{ c.holder_name }}</span></td><td>{{ c.created_at[:10] }}<br><span class="muted">{{ c.created_by }}</span></td>
+<td><span class="pill {{ c.stage[4] }}">{{ c.stage_name }}</span>{% if c.alerts %}<br><span class="flag">⚑ {{ c.alerts }} alert{{ "" if c.alerts == 1 else "s" }}</span>{% endif %}</td>
+<td>{{ "{:,}".format(c.messages) }}<br><span class="muted">{{ c.chats }} chat{{ "" if c.chats == 1 else "s" }}{% if c.excluded %} · {{ c.excluded }} excluded{% endif %}</span></td><td><a class="button quiet" href="/cases/{{ c.id }}">Open</a></td></tr>
+{% else %}<tr><td colspan="5">{{ "No case matches." if q or show else "No cases yet. Start with New case." }}</td></tr>{% endfor %}</table></div></section>{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% set step = "home" %}{% block body %}
+<div class="bar"><div><h1>Analyses this month</h1><span class="muted">{{ used }}{% if limit %} of {{ limit }} used{% else %} started by you{% endif %} · latest first</span></div></div>
+<section class="panel"><div class="scroll"><table class="rows"><tr><th>When (UTC)</th><th>Case</th><th>Question</th><th>Result</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.created_at[:16]|replace("T", " ") }}</td><td><b>{{ r.ref }}</b></td><td>{{ r.question }}</td>
+<td><span class="pill{{ ' wait' if r.open else '' }}">{% if r.status in ("running", "queued") %}{{ r.status|capitalize }}{% elif r.open %}{{ r.open }} finding{{ "" if r.open == 1 else "s" }} to review{% elif r.found %}Reviewed{% else %}No findings{% endif %}</span></td>
+<td><a class="button quiet" href="/cases/{{ r.case_id }}/ai?run={{ r.id }}">Open</a></td></tr>
+{% else %}<tr><td colspan="5">No analyses this month.</td></tr>{% endfor %}</table></div></section>{% endblock %}

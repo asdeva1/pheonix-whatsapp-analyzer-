@@ -1,8 +1,5 @@
-{% extends "base.html" %}{% from "_icons.html" import icon %}{% block bodyclass %}split-login{% endblock %}{% block body %}
-<section class="pitch"><strong>Phoenix</strong><h1>WhatsApp evidence, analysed and cited.</h1>
-<p>{{ icon("link", 22) }}Link the phone with the holder present</p><p>{{ icon("ask", 22) }}Ask questions in plain language</p>
-<p>{{ icon("review", 22) }}Every finding points to the source message</p><small>Smartclues Technologies LLP</small></section>
-<section class="enter"><form method="post" action="/login"><h2>Sign in</h2>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% block pageerror %}{% endblock %}{% block body %}
+<form method="post" action="/login" class="card entry tilt"><strong class="mark">Phoenix</strong><h1>Sign in</h1>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <label>Email or username <input name="username" required autocomplete="username"></label>
 <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-<button>Sign in</button><a href="/forgot">Forgot password?</a><a href="/register">New here? Create an account</a></form></section>{% endblock %}
+<button>Sign in</button><a href="/forgot">Forgot password?</a><a href="/register">New here? Create an account</a></form>{% endblock %}

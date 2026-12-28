@@ -94,6 +94,9 @@ CREATE TABLE IF NOT EXISTS registrations (
   notes TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', created DOUBLE PRECISION NOT NULL,
   created_at TEXT NOT NULL, decided_by TEXT NOT NULL DEFAULT '', decided_at TEXT NOT NULL DEFAULT '',
   user_id INTEGER REFERENCES users(id));
+CREATE TABLE IF NOT EXISTS reset_links (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), token_hash TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL,
+  made_by TEXT NOT NULL, made_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
   detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -112,7 +115,7 @@ NEW_COLUMNS = {
     "users": {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
         "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",
-        "reset_requested": "TEXT NOT NULL DEFAULT ''", "email": "TEXT NOT NULL DEFAULT ''",
+        "reset_requested": "TEXT NOT NULL DEFAULT ''", "reset_note": "TEXT NOT NULL DEFAULT ''", "email": "TEXT NOT NULL DEFAULT ''",
         "org_id": "INTEGER NOT NULL DEFAULT 1", "platform": "INTEGER NOT NULL DEFAULT 0"},
     "cases": {"org_id": "INTEGER NOT NULL DEFAULT 1"},
     "ai_runs": {

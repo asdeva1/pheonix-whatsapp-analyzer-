@@ -64,8 +64,8 @@ def test_the_cases_dashboard_shows_where_each_case_stands(client):  # noqa: F811
     loaded(client)
     make_case(client, case_ref="FIR-NEW")
     page = client.get("/cases").text
-    assert page.count('class="caserow"') == 2 and "6 messages" in page and "Needs consent" in page
-    only = client.get("/cases?show=consent").text
+    assert page.count('class="caserow"') == 2 and "<td>6<br>" in page and "Needs consent" in page
+    only = client.get("/cases?show=you").text
     assert "FIR-NEW" in only and only.count('class="caserow"') == 1
     assert client.get("/cases?show=nonsense").text.count('class="caserow"') == 2
 

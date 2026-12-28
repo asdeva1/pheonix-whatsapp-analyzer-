@@ -16,6 +16,10 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
     User = Depends(current_user)
     Admin = Depends(admin_user)
 
+    def registration(con, user_id):
+        return con.execute("SELECT first_name, last_name, designation, department, state, district, phone, email "
+                           "FROM registrations WHERE user_id = ?", (user_id,)).fetchone()
+
     def users_page(request, user, con, status=200, error=None, q="", values=None):
         rows = [dict(r) for r in con.execute(
             "SELECT u.username, u.full_name, u.role, u.active, u.locked_until, u.reset_requested, "
@@ -36,8 +40,10 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
                       values=values, states=signup.STATES)
 
     def account_page(request, user, status=200, error=None, message=None):
+        with database.connect() as con:
+            mine = registration(con, user["user_id"])
         return render(request, "account.html", user, status, error=error, message=message,
-                      minimum=security.MIN_PASSWORD)
+                      minimum=security.MIN_PASSWORD, mine=mine)
 
     @routes.get("/users")
     def users(request: Request, q: str = "", user=Admin, con=Db):
@@ -109,8 +115,9 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
         if len(password) < security.MIN_PASSWORD:
             return users_page(request, user, con, 400, f"The password needs at least {security.MIN_PASSWORD} characters.")
         con.execute("UPDATE users SET pw_hash = ?, must_change = 1, failed = 0, locked_until = 0, "
-                    "reset_requested = '' WHERE id = ?",
+                    "reset_requested = '', reset_note = '' WHERE id = ?",
                     (security.hash_password(password), row["id"]))
+        con.execute("DELETE FROM reset_links WHERE user_id = ?", (row["id"],))
         con.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
         audit.record(con, user["username"], "user.password_reset", username)
         return RedirectResponse("/users", 303)
@@ -130,6 +137,8 @@ def router(*, database, conn, current_user, admin_user, check_csrf, render) -> A
     @routes.post("/account/name")
     def set_name(csrf: str = Form(), full_name: str = Form(""), user=User, con=Db):
         check_csrf(user, csrf)
+        if registration(con, user["user_id"]):
+            raise HTTPException(403, "These details were verified. Ask Smartclues to change them.")
         con.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name.strip()[:200], user["user_id"]))
         audit.record(con, user["username"], "user.name_changed", full_name.strip()[:200])
         return RedirectResponse("/account", 303)

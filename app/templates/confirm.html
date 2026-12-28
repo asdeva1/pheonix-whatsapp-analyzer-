@@ -1,16 +1,22 @@
 {% extends "base.html" %}{% set step = "ask" %}
-{% block body %}<h1>Check the cost, then start</h1>
-<p class="muted">{{ question }}</p>
-<div class="stats">{% if credits_needed is not none %}<div>This uses<b>{{ credits_needed }} credits</b>of {{ "{:,}".format(credit_balance) }} you have</div>{% else %}<div>Estimated cost<b>{{ cost }}</b>US dollars, {{ model|engine }}</div>{% endif %}
-<div>Messages to be read<b>{{ selected }}</b>of {{ total }}</div>
-{% if files %}<div>Photos and PDFs<b>{{ files }}</b>sent with them</div>{% endif %}</div>
+{% block body %}<div class="bar"><div><h1>Estimate before you run</h1><span class="muted">Check the cost, then start</span></div></div>
+<section class="panel"><p class="muted">Your question · {{ case.case_ref }} · {{ case.matter }}</p><p class="question">{{ question }}</p></section>
+{% set short = pays and needed > credit_balance %}
+{% macro fields(wanted_mode, confirmed) %}<input type="hidden" name="csrf" value="{{ user.csrf }}">{% for name, value in [("question", question), ("chat", chat), ("engine", engine|engine_key), ("mode", wanted_mode), ("limit", limit), ("terms", terms if confirmed and mode == "quick" else "")] %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% if confirmed %}<input type="hidden" name="confirm" value="yes">{% endif %}{% endmacro %}
+<div class="estimate"><section class="panel"><h2>How deep to look</h2>
+{% for key, title, note in [("quick", "Quick question", "Up to %s related messages"|format("{:,}".format(upto))), ("full", "Full analysis", "All %s messages"|format("{:,}".format(total)))] %}
+{% if key == mode %}<div class="opt on"><span><b>{{ title }}</b><small>{{ note }}</small></span><b class="amount">{{ prices[key] }}</b></div>
+{% else %}<form method="post" action="/cases/{{ case.id }}/ai">{{ fields(key, false) }}<button class="opt"><span><b>{{ title }}</b><small>{{ note }}</small></span><b class="amount">{{ prices[key] }}</b></button></form>{% endif %}{% endfor %}</section>
+<section class="meterbox tilt"><span>Estimated credits</span><div class="big">{{ needed }}</div><span>₹{{ needed }} · {{ "{:,}".format(selected) }} of {{ "{:,}".format(total) }} messages to read{% if files %} · {{ files }} photos or PDFs{% endif %}</span>
+{% if pays %}<div class="flow"><span>Balance now<b>{{ "{:,}".format(credit_balance) }}</b></span><span aria-hidden="true">→</span><span>After this run<b>{{ "—" if short else "{:,}".format(credit_balance - needed) }}</b></span></div>
+{% else %}<p>Your agency runs the service and is not charged. This is what a department would pay. AI cost to you: about {{ cost }}.</p>{% endif %}</section></div>
 {% if mode == "quick" and matched > selected %}<p class="warnbox">{{ matched }} messages matched. The limit of {{ limit }} keeps the closest matches and leaves the rest unread.</p>{% endif %}
 {% if mode == "quick" %}<p class="warnbox">Quick mode reads only related messages. Something worded differently can be missed.</p>{% endif %}
-{% if credits_needed is none %}<p class="muted">This is an estimate. You are billed for what is actually used.</p>{% else %}<p class="muted">Credits come back if nothing could be read.</p>{% endif %}
 {% if left is not none %}<p><b>{{ left }} of {{ allowed }} analyses left this month.</b> Starting this uses one.</p>{% endif %}
 {% if busy %}<p class="warnbox">Another analysis is running. Yours will wait in line and start by itself.</p>{% endif %}
-{% if selected %}<form method="post" action="/cases/{{ case.id }}/ai"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-{% for name, value in [("question", question), ("chat", chat), ("engine", engine|engine_key), ("mode", mode), ("limit", limit), ("terms", terms if mode == "quick" else ""), ("confirm", "yes")] %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-<button>Start analysis</button> <a class="button quiet" href="/cases/{{ case.id }}/ai">Change the question</a></form>
-{% else %}<p class="error">No messages matched.</p><p><a class="button" href="/cases/{{ case.id }}/ai">Change the question or choose Full mode</a></p>{% endif %}
+{% if not selected %}<p class="error">No messages matched.</p><p><a class="button" href="/cases/{{ case.id }}/ai">Change the question or choose Full analysis</a></p>
+{% elif short %}<p class="warnbox">Not enough credits for this. Add at least {{ needed - credit_balance }} credits{% if mode == "full" %}, or choose Quick question{% endif %}.</p>
+<div class="actions"><a class="button" href="/credits">Add credits</a><a class="button quiet" href="/cases/{{ case.id }}/ai">Change question</a></div>
+{% else %}<form method="post" action="/cases/{{ case.id }}/ai" class="actions">{{ fields(mode, true) }}<button>Run analysis{% if pays %} · {{ needed }} credits{% endif %}</button><a class="button quiet" href="/cases/{{ case.id }}/ai">Change question</a></form>
+<p class="muted">Nothing is charged until you press Run. If nothing could be read, the credits come back.</p>{% endif %}
 {% endblock %}

@@ -1,8 +1,19 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "home" %}{% block body %}
-<div class="bar"><div><h1>Welcome, {{ user.full_name or user.username }}</h1><span class="muted">What needs you today</span></div><a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div>
-<div class="stats icons"><div>{{ icon("cases", 28) }}<p><b>{{ stats.open }}</b>Open cases</p></div><div>{{ icon("ask", 28) }}<p><b>{{ stats.running }}</b>Running or waiting</p></div>
-<div>{{ icon("review", 28) }}<p><b>{{ stats.review }}</b>Findings to review</p></div>{% if left is not none %}<div>{{ icon("report", 28) }}<p><b>{{ left }} of {{ limit }}</b>Analyses left this month</p></div>{% endif %}</div>
-<div class="split"><section class="panel"><h2>Continue working</h2>
-{% for c in todo %}<div class="todo"><div><b>{{ c.case_ref }}</b><br><span class="muted">{{ c.matter }}</span></div><span class="pill {{ c.stage[4] }}">{{ c.stage[0] }}</span><a class="button quiet" href="/cases/{{ c.id }}{{ c.stage[1] }}">{{ c.stage[2] }}</a></div>
-{% else %}<p class="muted">Nothing waiting. Start with a new case.</p>{% endfor %}</section>
-<section class="panel"><h2>How a case runs</h2><ol class="how">{% for s in ["Record consent", "Link the phone", "Ask a question", "Review findings", "Download the report"] %}<li><span>{{ loop.index }}</span>{{ s }}</li>{% endfor %}</ol></section></div>{% endblock %}
+<div class="bar"><div><h1>Dashboard</h1><span class="muted">Welcome, {{ user.full_name or user.username }}. Select any tile to see what is behind it.</span></div><a class="button" href="/cases/new">{{ icon("plus") }}New case</a></div>
+{% macro tile(href, kind, name, value, note, label) %}<a href="{{ href }}" class="tile dt {{ kind }} tilt">{{ icon(name, 22) }}<span class="tl">{{ label }}</span><span class="tv">{{ value }}</span><span class="tn">{{ note }} <b>View →</b></span></a>{% endmacro %}
+<div class="dtiles">{{ tile("/cases", "t-teal", "cases", stats.open, "in your list", "Cases opened") }}
+{{ tile("/cases?show=analysed", "t-blue", "ask", stats.analysed, "question asked", "Cases analysed") }}
+{{ tile("/analyses", "t-violet", "lines", stats.analyses, "%d left of %d"|format(stats.left, stats.limit) if stats.limit else "started by you", "Analyses this month") }}
+{% if pays %}{{ tile("/credits", "t-amber", "money", "{:,}".format(stats.used), "this month", "Credits used") }}
+{{ tile("/credits", "t-slate", "money", "{:,}".format(stats.balance), "1 credit = ₹1", "Credit balance") }}
+{% else %}{{ tile("/cases?show=you", "t-amber", "review", stats.review, "waiting for you", "Findings to review") }}{% endif %}</div>
+<div class="split"><section class="panel"><h2>Recent cases</h2>
+{% if recent %}<div class="scroll"><table class="rows"><tr><th>Case</th><th>Opened</th><th>Stage</th><th>Messages</th><th></th></tr>
+{% for c in recent %}<tr><td><b>{{ c.case_ref }}</b><br><span class="muted">{{ c.matter }}</span></td><td>{{ c.created_at[:10] }}</td><td><span class="pill {{ c.stage[4] }}">{{ c.stage_name }}</span></td><td>{{ "{:,}".format(c.messages) }}</td><td><a class="button quiet" href="/cases/{{ c.id }}">Open</a></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No cases yet. Start with New case.</p>{% endif %}</section>
+{% if pays %}<section class="panel"><h2>Credits used by month</h2>
+<svg class="chart" viewBox="0 0 360 200" role="img" aria-label="Credits used in the last six months">{% for m in months %}<a href="/credits"><title>{{ m.name }}: {{ m.used }} credits</title>
+<rect class="front" x="{{ m.x }}" y="{{ 172 - m.h }}" width="30" height="{{ m.h }}"/><polygon class="top" points="{{ m.x }},{{ 172 - m.h }} {{ m.x + 8 }},{{ 164 - m.h }} {{ m.x + 38 }},{{ 164 - m.h }} {{ m.x + 30 }},{{ 172 - m.h }}"/><polygon class="side" points="{{ m.x + 30 }},{{ 172 - m.h }} {{ m.x + 38 }},{{ 164 - m.h }} {{ m.x + 38 }},164 {{ m.x + 30 }},172"/>
+<text x="{{ m.x + 19 }}" y="{{ 156 - m.h }}">{{ "{:,}".format(m.used) }}</text><text x="{{ m.x + 15 }}" y="192">{{ m.name }}</text></a>{% endfor %}</svg>
+<p><a class="button quiet" href="/credits">Add credits</a></p></section>
+{% else %}<section class="panel"><h2>How a case runs</h2><ol class="how">{% for s in ["Record consent", "Link the phone", "Ask a question", "Review findings", "Download the report"] %}<li><span>{{ loop.index }}</span>{{ s }}</li>{% endfor %}</ol></section>{% endif %}</div>{% endblock %}

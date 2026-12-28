@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% set step = "resets" %}{% block body %}
+<div class="bar"><div><h1>Password resets</h1><span class="muted">Call the user, confirm, then make the link</span></div></div>
+{% if made %}<section class="panel"><h2>Send this link to {{ made.name }}</h2><p><code>{{ made.link }}</code></p>
+<p class="actions"><button type="button" class="quiet" data-clip="{{ made.link }}">Copy link</button>{% if made.email %}<a class="button quiet" href="mailto:{{ made.email|urlencode }}?subject={{ "Phoenix password reset"|urlencode }}&amp;body={{ made.link|urlencode }}">Open email draft</a>{% endif %}</p>
+<p class="muted">Shown once. It works once and ends in {{ minutes }} minutes. Send it only to the registered email or number.</p></section>{% endif %}
+{% for r in rows %}<section class="panel"><h2>{{ r.full_name or r.username }}</h2>
+<p class="muted">{{ r.username }} · {% if r.designation %}{{ r.designation }} · {% endif %}{{ r.agency }} · asked {{ r.reset_requested[:16]|replace("T", " ") }} UTC{% if r.reset_note %} · <b>{{ r.reset_note|replace("T", " ") }}</b>{% endif %}</p>
+{% if r.phone %}<p>Call this number<br><span class="bignumber">{{ r.phone }}</span></p>{% else %}<p class="warnbox">No verified number on file. Confirm through the department's published office number.</p>{% endif %}
+<form method="post" action="/platform/resets/{{ r.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% for key, text in checks.items() %}<label class="check"><input type="checkbox" name="checks" value="{{ key }}"> {{ text }}</label>{% endfor %}
+<p class="actions"><button name="action" value="link">Create reset link</button><button class="quiet" name="action" value="not_answered">Call not answered</button><button class="quiet danger" name="action" value="reject">Reject</button></p></form></section>
+{% else %}<p class="panel">No requests.</p>{% endfor %}{% endblock %}

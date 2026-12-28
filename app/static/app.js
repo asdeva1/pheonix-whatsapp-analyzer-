@@ -126,3 +126,34 @@ document.querySelectorAll('[data-hashcheck]').forEach(form => form.addEventListe
   picker.disabled = true
   form.submit()
 }))
+
+// A reset link carries its secret after the #, which the browser never sends to the server by itself.
+const fromHash = document.querySelector('[data-from-hash]')
+if (fromHash && !fromHash.value && location.hash.length > 1) {
+  fromHash.value = location.hash.slice(1)
+  history.replaceState(null, '', location.pathname)
+}
+document.querySelectorAll('[data-clip]').forEach(button => button.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(button.dataset.clip); button.textContent = 'Copied' } catch {}
+}))
+
+// Cards that lean towards the pointer. Nothing moves for people who ask for less motion.
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
+document.querySelectorAll('.tilt').forEach(card => {
+  card.addEventListener('mousemove', event => {
+    if (calm.matches) return
+    const box = card.getBoundingClientRect()
+    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height
+    card.style.setProperty('--rx', `${((0.5 - y) * 10).toFixed(2)}deg`)
+    card.style.setProperty('--ry', `${((x - 0.5) * 12).toFixed(2)}deg`)
+    card.style.setProperty('--gx', `${Math.round(x * 100)}%`)
+    card.style.setProperty('--gy', `${Math.round(y * 100)}%`)
+  })
+  card.addEventListener('mouseleave', () => { card.style.removeProperty('--rx'); card.style.removeProperty('--ry') })
+})
+
+// The ask button says whether an estimate comes first: the engine on this server runs straight away.
+document.querySelectorAll('input[name="engine"]').forEach(choice => choice.addEventListener('change', () => {
+  const label = document.querySelector('[data-ask]')
+  if (label) label.textContent = choice.value === 'local' ? 'Analyse' : 'Ask · see estimate'
+}))

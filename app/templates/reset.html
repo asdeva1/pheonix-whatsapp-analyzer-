@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<form method="post" action="/reset" class="card entry"><strong class="mark">Phoenix</strong><h1>Set a new password</h1>
+<p class="muted">This link works once and ends in 30 minutes.</p>
+<noscript><p class="error">Turn on JavaScript to use this link.</p></noscript>
+<input type="hidden" name="token" value="{{ token }}" data-from-hash>
+<label>New password (at least {{ minimum }} characters) <input type="password" name="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
+<label>Repeat new password <input type="password" name="repeat" required autocomplete="new-password"></label>
+<button>Save and sign in</button><a href="/forgot">Request a new link</a></form>{% endblock %}

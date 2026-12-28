@@ -1,5 +1,9 @@
-{% extends "base.html" %}{% block body %}<h1>Reset password</h1>
-<form method="post" action="/forgot" class="card"><p class="muted">Your administrator gets the request and gives you a temporary password. You choose a new one when you sign in.</p>
-<label>Email or username <input name="username" required maxlength="100" autocomplete="username"></label><button>Send request</button>
-{% if sent %}<p class="done" role="status">If that account exists, your administrator has the request.</p>{% endif %}
-<a href="/login">Back to sign in</a></form>{% endblock %}
+{% extends "base.html" %}{% block body %}
+{% if sent %}<div class="card entry"><strong class="mark">Phoenix</strong><h1>Request received</h1>
+<p class="muted">If the details match an account, Smartclues will call the registered number.</p>
+<ol class="verify"><li class="ok"><b>Request sent</b></li><li class="now"><b>Verification call</b><br>Keep your phone reachable.</li><li><b>Reset link</b><br>Sent to you after the call. It works once, for 30 minutes.</li></ol>
+<p class="warnbox">We never ask for your password or an OTP on the call.</p><a class="button quiet" href="/login">Back to sign in</a></div>
+{% else %}<form method="post" action="/forgot" class="card entry"><strong class="mark">Phoenix</strong><h1>Forgot password</h1><p class="muted">We call you to confirm it is you, then send a reset link.</p>
+<label>Registered email or username <input name="username" required maxlength="100" autocomplete="username"></label>
+<label>Registered mobile number <input type="tel" name="phone" maxlength="20" autocomplete="tel"></label><button>Request a reset</button>
+<a href="/login">← Back to sign in</a></form>{% endif %}{% endblock %}

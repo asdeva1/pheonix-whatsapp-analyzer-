@@ -13,19 +13,6 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
     Admin = Depends(admin_user)
     Owner = Depends(owner_user)
 
-    @routes.get("/forgot")
-    def forgot_form(request: Request):
-        return render(request, "forgot.html")
-
-    @routes.post("/forgot")
-    def forgot(request: Request, username: str = Form(), con=Db):
-        # The reply is the same for any name. Only the first request is recorded, so it cannot flood the log.
-        name = username.strip()[:signup.MAX_EMAIL]
-        if con.execute("UPDATE users SET reset_requested = ? WHERE (username = ? OR (email <> '' AND email = ?)) "
-                       "AND active = 1 AND reset_requested = '' RETURNING id", (audit.now(), name, name.lower())).fetchall():
-            audit.record(con, name, "password.reset_requested")
-        return render(request, "forgot.html", sent=True)
-
     @routes.get("/admin")
     def panel(request: Request, user=Admin, con=Db):
         people = [dict(r) for r in con.execute(
