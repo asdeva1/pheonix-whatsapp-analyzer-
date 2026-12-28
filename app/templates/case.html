@@ -21,4 +21,5 @@
 {% for name in members %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="username" value="{{ name }}"><input type="hidden" name="remove" value="yes"><span>{{ name }}</span><button>Remove</button></form>
 {% else %}<p>None. You and the case creator can see this case.</p>{% endfor %}
 {% if others %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<select name="username" aria-label="Examiner">{% for name in others %}<option>{{ name }}</option>{% endfor %}</select><button>Assign</button></form>{% endif %}{% endif %}{% endblock %}
+<select name="username" aria-label="Examiner">{% for name in others %}<option>{{ name }}</option>{% endfor %}</select><button>Assign</button></form>{% endif %}
+<section class="panel"><h2>Delete case</h2><p class="muted">Only an admin sees this. The case and all its data are removed for good.</p><a class="button quiet" href="/cases/{{ case.id }}/delete">Delete this case…</a></section>{% endif %}{% endblock %}

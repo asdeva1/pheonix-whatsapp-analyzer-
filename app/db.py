@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 CREATE TABLE IF NOT EXISTS topup_requests (
   id {id}, org_id INTEGER NOT NULL REFERENCES organisations(id), rupees INTEGER NOT NULL,
   credits INTEGER NOT NULL, asked_by TEXT NOT NULL, asked_at TEXT NOT NULL, done_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS case_exports (
+  id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), file_name TEXT NOT NULL, sha256 TEXT NOT NULL,
+  size DOUBLE PRECISION NOT NULL, chat_ids TEXT NOT NULL, media_ids TEXT NOT NULL, created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL, downloaded_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS demo_requests (
   id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
   phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,

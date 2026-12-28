@@ -15,6 +15,7 @@
 <a href="{{ case_url }}/ai" {% if step == "ask" %}class="on"{% endif %}>{{ icon("ask") }}Ask</a>
 <a href="{{ case_url }}/review" {% if step == "review" %}class="on"{% endif %}>{{ icon("review") }}Review</a>
 <a href="{{ case_url }}/report" {% if step == "report" %}class="on"{% endif %}>{{ icon("report") }}Report</a>
+<a href="{{ case_url }}/package" {% if step == "package" %}class="on"{% endif %}>{{ icon("download") }}Export case</a>
 <a href="{{ case_url }}/exclude" {% if step == "exclude" %}class="on"{% endif %}>{{ icon("cross") }}Exclude chats</a>
 {% elif user.platform %}<span class="group">Admin</span>
 <a href="/admin" {% if step == "admin" %}class="on"{% endif %}>{{ icon("secrecy") }}Admin panel</a>
