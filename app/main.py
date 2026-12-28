@@ -94,7 +94,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
 
-    pages.env.filters.update(engine=engines.label, plain=engines.clean)
+    pages.env.filters.update(engine=engines.label, plain=engines.clean, engine_key=engines.key, shown=engines.shown)
     pages.env.globals.update(highlight=triggers.highlight, matches=triggers.matches, assets=ASSETS)
     alerts: dict = {}   # flagged-message count per case, recounted only when its messages or triggers change
 

@@ -143,7 +143,7 @@ def test_the_report_uses_the_low_cost_model_unless_sonnet_is_chosen(database):  
     c.post(url + "/report", data={"csrf": csrf(c), "run": 1, "level": "deep"})
     assert len(dear.prompts) == 1
     log = c.get("/audit").text
-    assert "report.sonnet" in log and "₹20" in log
+    assert "report.deep" in log and "₹20" in log
     usage = c.get("/users").text
     assert "1 analysis" in usage and "1 deep report" in usage
 
@@ -201,6 +201,6 @@ def test_only_an_admin_can_have_sonnet_read_a_whole_analysis(database, role, all
     c.database = database
     url = loaded(c)
     c.post(url + "/cloud", data={"csrf": csrf(c), "confirm": "yes"})
-    assert ('value="claude_deep"' in c.get(url + "/ai").text) is allowed
+    assert ('value="deep"' in c.get(url + "/ai").text) is allowed
     reply = ask(c, url, engine="claude_deep", confirm="yes")
     assert reply.status_code == (303 if allowed else 403)

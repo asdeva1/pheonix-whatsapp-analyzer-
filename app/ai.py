@@ -450,7 +450,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         check_csrf(user, csrf)
         case, consent = load_case(con, case_id, user)
         cloud = cloud_allowed(con, case_id)
-        engine = engine or ("local" if llm else "claude")
+        engine = names.INTERNAL.get(engine, engine) or ("local" if llm else "claude")
         paid = engine.startswith("claude")
         if not consent or engine not in engines or (paid and not cloud):
             raise HTTPException(409, "AI analysis needs recorded consent and an available engine. "
