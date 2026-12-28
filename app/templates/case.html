@@ -17,6 +17,8 @@
 {% if can_cloud %}<label class="check"><input type="checkbox" name="cloud" value="yes"> The signed consent also covers sending messages and files to an outside AI service (Anthropic) for analysis</label>{% endif %}
 <label>Signed consent form (PDF) <input type="file" name="form_file" accept="application/pdf" required></label>
 <button>Record consent</button></form>{% endif %}</section></div>
+{% if can_code %}<section class="panel"><h2>Deletion code</h2><p class="muted">An admin needs a code from a user on this case to delete it. It works once, for 15 minutes.</p>
+<form method="post" action="/cases/{{ case.id }}/delete-code"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Generate deletion code</button></form></section>{% endif %}
 {% if user.role == "admin" %}<h2>Assigned examiners</h2>
 {% for name in members %}<form method="post" action="/cases/{{ case.id }}/members" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="username" value="{{ name }}"><input type="hidden" name="remove" value="yes"><span>{{ name }}</span><button>Remove</button></form>
 {% else %}<p>None. You and the case creator can see this case.</p>{% endfor %}

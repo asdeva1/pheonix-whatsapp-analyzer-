@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% set step = "case" %}{% block body %}
+<div class="bar"><div><h1>Deletion code</h1><span class="muted">{{ case.case_ref }} · {{ case.matter }}</span></div>
+<a class="button quiet" href="/cases/{{ case.id }}">Back to case</a></div>
+<section class="panel"><p class="muted">The admin needs this code to delete the case. Give it only if you agree the case should be deleted. It is shown only once.</p>
+<p class="code">{{ code }}</p>
+<p class="warnbox">Valid for <b data-countdown="{{ seconds }}">15:00</b> more minutes. It works once.</p>
+<form method="post" action="/cases/{{ case.id }}/delete-code/cancel"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Cancel this code</button></form></section>{% endblock %}

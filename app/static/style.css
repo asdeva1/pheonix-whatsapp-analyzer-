@@ -312,3 +312,4 @@ body.signin.welcome{background:#eaf4fb}body.signin.welcome main{max-width:none;b
 .si .signbox button.main.main{background:#075985}.si .signbox .make{background:#c2500a}
 @media (prefers-reduced-motion:reduce){.lp .art *,.lp li,.lp article{animation:none!important;transition:none!important;transform:none!important}}
 .agree{display:flex;flex-direction:row;gap:8px;align-items:center;text-align:left}.agree input{width:auto}
+.code{font:700 40px/1.2 monospace;letter-spacing:.2em;margin:12px 0}

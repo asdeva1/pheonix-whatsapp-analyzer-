@@ -86,6 +86,9 @@ CREATE TABLE IF NOT EXISTS case_exports (
   id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), file_name TEXT NOT NULL, sha256 TEXT NOT NULL,
   size DOUBLE PRECISION NOT NULL, chat_ids TEXT NOT NULL, media_ids TEXT NOT NULL, created_by TEXT NOT NULL,
   created_at TEXT NOT NULL, downloaded_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS delete_codes (
+  case_id INTEGER PRIMARY KEY REFERENCES cases(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  code_hash TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS demo_requests (
   id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
   phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,

@@ -209,3 +209,13 @@ document.querySelectorAll('[data-reveal]').forEach(button => button.addEventList
   box.type = show ? 'text' : 'password'
   button.setAttribute('aria-pressed', String(show))
 }))
+
+for (const el of document.querySelectorAll('[data-countdown]')) {
+  const end = Date.now() + Number(el.dataset.countdown) * 1000
+  const tick = () => {
+    const left = Math.max(0, Math.round((end - Date.now()) / 1000))
+    el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+    if (left) setTimeout(tick, 1000)
+  }
+  tick()
+}

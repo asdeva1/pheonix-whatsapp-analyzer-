@@ -429,7 +429,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                  for k, (n, t, i, h) in enumerate(names)]
         return render(request, "case.html", user, status, case=case, consent=consent, error=error, tiles=tiles,
                       cloud=ai.cloud_record(con, case["id"]), can_cloud=bool(claude) and ai.cloud_enabled(con),
-                      bases=LEGAL_BASES, confirmations=CONFIRMATIONS, members=members, others=others)
+                      bases=LEGAL_BASES, confirmations=CONFIRMATIONS, members=members, others=others,
+                      can_code=removal.may_give_code(con, case, user["user_id"], user["role"]))
 
     @app.get("/cases/{case_id}")
     def show_case(request: Request, case_id: int, user=Depends(current_user), con=Depends(conn, scope="function")):
@@ -532,7 +533,8 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
                                      load_case=load_case, render=render, pages=pages))
     app.include_router(package.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
                                       load_case=load_case, render=render, pages=pages))
-    app.include_router(removal.router(database=database, conn=conn, admin_user=admin_user, check_csrf=check_csrf,
+    app.include_router(removal.router(database=database, conn=conn, current_user=current_user, admin_user=admin_user,
+                                      check_csrf=check_csrf,
                                       load_case=load_case, render=render, connector=connector))
     app.include_router(linked.router(database=database, conn=conn, current_user=current_user,
                                      check_csrf=check_csrf, load_case=load_case, render=render,

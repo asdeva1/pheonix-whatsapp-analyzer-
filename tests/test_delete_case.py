@@ -1,4 +1,7 @@
 """Deleting a case: the agency's admin only, after the export, leaving no case data behind. Synthetic data only."""
+import re
+import time
+
 from fastapi.testclient import TestClient
 
 from app.cli import create_user
@@ -7,7 +10,7 @@ from test_flow import FakeClaude, MediaConnector, acquire, ask, make_app
 from test_package import download, export
 
 FILLED = ("messages", "imports", "media", "consents", "case_members", "case_exports", "exports", "exclusions",
-          "copy_jobs", "case_triggers", "cloud_consents", "chat_exclusions", "ai_findings", "ai_reports")
+          "copy_jobs", "case_triggers", "cloud_consents", "chat_exclusions", "ai_findings", "ai_reports", "delete_codes")
 
 
 def setup(database, **kw):  # noqa: F811
@@ -18,7 +21,17 @@ def setup(database, **kw):  # noqa: F811
     return c, acquire(c, exclude=""), connector
 
 
+def make_code(c, url):
+    got = c.post(url + "/delete-code", data={"csrf": csrf(c)})
+    assert got.status_code == 200, got.text
+    return re.search(r'class="code">(\d{3}) (\d{3})<', got.text).group(1, 2)
+
+
 def delete(c, url, **over):
+    if "code" not in over:
+        got = c.post(url + "/delete-code", data={"csrf": csrf(c)})
+        found = re.search(r'class="code">(\d{3}) (\d{3})<', got.text)
+        over["code"] = "".join(found.groups()) if found else ""
     data = {"csrf": csrf(c), "reason": "Opened by mistake", "case_ref": "SC-TEST-001", "understood": "yes"} | over
     return c.post(url + "/delete", data=data, follow_redirects=False)
 
@@ -117,3 +130,84 @@ def test_the_number_of_a_deleted_case_is_never_given_to_another(database):  # no
     delete(c, url)
     from test_chats import ready
     assert ready(c) != url
+
+
+def second_user(c, database, role="examiner", assigned=True):  # noqa: F811
+    create_user(database, "helper", PASSWORD, role=role)
+    if assigned:
+        with database.connect() as con:
+            con.execute("INSERT INTO case_members (case_id, user_id) SELECT 1, id FROM users WHERE username = 'helper'")
+    other = TestClient(c.app, base_url="https://testserver")
+    other.database = database
+    other.post("/login", data={"username": "helper", "password": PASSWORD})
+    return other
+
+
+def ready_to_delete(database):  # noqa: F811
+    c, url, _ = setup(database)
+    download(c, url, export(c, url))
+    return c, url
+
+
+def typed(c, url):
+    return "".join(make_code(c, url))
+
+
+def test_the_admin_needs_the_code_from_the_case_user(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    helper = second_user(c, database)
+    assert c.post(url + "/delete-code", data={"csrf": csrf(c)}).status_code == 403, "no approving your own deletion"
+    assert "Generate deletion code" not in c.get(url).text
+    assert "Generate deletion code" in helper.get(url).text
+    assert delete(c, url, code="").status_code == 400
+    assert delete(c, url, code=typed(helper, url)).status_code == 303
+    with database.connect() as con:
+        log = con.execute("SELECT detail FROM audit WHERE action = 'case.deleted'").fetchone()["detail"]
+    assert "approved_by=helper" in log
+
+
+def test_an_admin_alone_on_a_case_makes_the_code_themselves(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    assert "Generate deletion code" in c.get(url).text
+    assert delete(c, url, code=typed(c, url)).status_code == 303
+
+
+def test_someone_not_on_the_case_gets_no_code(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    stranger = second_user(c, database, assigned=False)
+    assert stranger.post(url + "/delete-code", data={"csrf": csrf(stranger)}).status_code == 404
+
+
+def test_a_code_expires_after_15_minutes(database, monkeypatch):  # noqa: F811
+    c, url = ready_to_delete(database)
+    code = typed(c, url)
+    later = time.time() + 15 * 60 + 1
+    monkeypatch.setattr("app.removal.time.time", lambda: later)
+    assert delete(c, url, code=code).status_code == 400 and exists(c, url)
+
+
+def test_five_wrong_tries_cancel_the_code(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    code = typed(c, url)
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        assert delete(c, url, code=wrong).status_code == 400
+    assert delete(c, url, code=code).status_code == 400 and exists(c, url)
+
+
+def test_a_new_or_cancelled_code_stops_the_old_one(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    first, second = typed(c, url), typed(c, url)
+    if first != second:
+        assert delete(c, url, code=first).status_code == 400
+    c.post(url + "/delete-code/cancel", data={"csrf": csrf(c)})
+    assert delete(c, url, code=second).status_code == 400 and exists(c, url)
+
+
+def test_a_code_from_a_user_since_taken_off_the_case_is_refused(database):  # noqa: F811
+    c, url = ready_to_delete(database)
+    helper = second_user(c, database)
+    code = typed(helper, url)
+    with database.connect() as con:
+        con.execute("DELETE FROM case_members")
+    assert delete(c, url, code=code).status_code == 400 and exists(c, url)
