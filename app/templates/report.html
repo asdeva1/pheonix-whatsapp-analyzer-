@@ -14,7 +14,7 @@
 {% if stale %}<p class="warnbox">The confirmed findings changed after the analysis was written, so it was removed. Write it again.</p>{% endif %}
 {% if findings and writer %}<form method="post" action="/cases/{{ case.id }}/report"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="run" value="{{ run.id }}">
 <button>{{ "Write the analysis again" if analysis else "Write the detailed analysis" }}</button> <span class="muted">{{ writer }} · {{ price }}. Sends only the confirmed findings and the messages they cite.</span>
-{% if upgrade %}<p><button class="quiet" name="level" value="sonnet">Sonnet report · ₹{{ upgrade_price }}</button> <span class="muted">A more careful write-up with {{ upgrade }}. ₹{{ upgrade_price }} is added to your account when it is written.</span></p>{% endif %}</form>{% endif %}</div>
+{% if upgrade %}<p><button class="quiet" name="level" value="sonnet">Sonnet report · {{ "%d credits"|format(deep_credits) if deep_credits else "₹" ~ upgrade_price }}</button> <span class="muted">A more careful write-up with {{ upgrade }}. {{ "Credits come back if it cannot be written." if deep_credits else "₹" ~ upgrade_price ~ " is added to your account when it is written." }}</span></p>{% endif %}</form>{% endif %}</div>
 <article class="report">
 <header><strong>Smartclues Technologies LLP</strong><span>Confidential</span></header>
 <h1>WhatsApp examination report: {{ case.case_ref }}</h1>
@@ -43,6 +43,7 @@
 <h2>Authorisation and consent</h2>
 <p>{{ consent.legal_basis }}. Witness: {{ consent.witness }}. Recorded by {{ consent.recorded_by }} at {{ consent.recorded_at }} (UTC).<br>Signed form SHA-256: <code>{{ consent.file_sha256 }}</code></p>
 <h2>{{ "Annex: all acquired chats" if annex else "Acquisition" }}</h2>
+{% if excluded.count %}<p>{{ excluded.count }} chat{{ " was" if excluded.count == 1 else "s were" }} excluded from analysis and this report. Reason: {{ excluded.reasons|join("; ") }}. Excluded chats remain stored with their hashes and are counted below.</p>{% endif %}
 <p>{{ totals.chats }} chat{{ "" if totals.chats == 1 else "s" }} acquired, {{ totals.messages }} messages. Manifest SHA-256: <code>{{ totals.sha256 }}</code>{% if not annex %}<br>Only chats that hold cited evidence are listed below.{% endif %}</p>
 {% if imports %}<table><tr><th>Chat</th><th>Source</th><th>Messages kept</th><th>By, at (UTC)</th><th>SHA-256</th></tr>
 {% for i in imports %}<tr><td>{{ i.chat_name }}</td><td>{{ i.file_name }}</td><td>{{ i.kept }} of {{ i.found }}</td><td>{{ i.imported_by }}, {{ i.imported_at }}</td><td><code>{{ i.file_sha256 }}</code></td></tr>{% endfor %}</table>{% endif %}

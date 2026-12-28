@@ -12,7 +12,7 @@ from functools import partial
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, cost, db, triggers, usage
+from . import audit, cost, credits, db, excluded, triggers, usage
 from .chats import message_hash
 from .llm import LLMError
 
@@ -173,7 +173,7 @@ def check_cloud(database, run) -> None:
 
 
 def messages_of(con, case_id: int, chat: int) -> list:
-    where, params = "case_id = ?", [case_id]
+    where, params = f"case_id = ? AND {excluded.KEPT}", [case_id]
     if chat:
         where += " AND import_id = ?"
         params.append(chat)
@@ -342,8 +342,10 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                            (case["id"],)).fetchall()
         current = next((r for r in runs if r["id"] == run_id), None)
         rules = triggers.for_case(con, case["id"])
-        messages = con.execute("SELECT import_id, body, kind FROM messages WHERE case_id = ?",
+        messages = con.execute(f"SELECT import_id, body, kind FROM messages WHERE case_id = ? AND {excluded.KEPT}",
                                (case["id"],)).fetchall()
+        out = excluded.ids(con, case["id"])
+        pays = credits.charged(con, case["org_id"])
         flags = sum(bool(triggers.matches(m["body"], m["kind"], rules)) for m in messages)
         findings = []
         if current:
@@ -356,29 +358,34 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                 altered = {m["id"] for m in cited
                            if m["sha256"] != message_hash(m["sent_at"], m["sender"], m["body"])}
                 hit = sorted({name for m in cited for name in triggers.matches(m["body"], m["kind"], rules)})
+                if any(m["import_id"] in out for m in cited):   # nothing of an excluded chat is shown
+                    row = dict(row) | {"finding": "This finding draws on an excluded chat and is left out of the report."}
+                    cited, altered, hit = [], set(), []
                 first = {}
                 for m in cited:   # one "View chat" for each chat the finding draws on
                     first.setdefault(m["import_id"], m["id"])
                 findings.append({"row": row, "cited": cited, "altered": altered, "flags": hit,
                                  "chats": list(first.items())})
-        chats = con.execute("SELECT id, chat_name FROM imports WHERE case_id = ? ORDER BY id",
-                            (case["id"],)).fetchall()
+        chats = [c for c in con.execute("SELECT id, chat_name FROM imports WHERE case_id = ? ORDER BY id",
+                                        (case["id"],)).fetchall() if c["id"] not in out]
         counts = {"chats": len(chats), "messages": len(messages), "flags": flags, "media": con.execute(
-            "SELECT COUNT(*) AS n FROM media WHERE case_id = ? AND sha256 <> ''",
+            "SELECT COUNT(*) AS n FROM media WHERE case_id = ? AND sha256 <> '' AND message_id IN "
+            f"(SELECT id FROM messages WHERE {excluded.KEPT})",
             (case["id"],)).fetchone()["n"]}
         cloud = cloud_allowed(con, case["id"])
         usable = [name for name in engines if (name == "local" or cloud)
-                  and (name != "claude_deep" or user["role"] == "admin")]
+                  and (name != "claude_deep" or (user["role"] == "admin" and not pays))]
         active = [r for r in runs if r["status"] in ("running", "queued")]
         running = next((r for r in active if r["status"] == "running"), active[-1] if active else None)
-        limit = usage.monthly_limit()
+        limit = 0 if pays else usage.monthly_limit()   # an agency that pays is limited by its credits
         left = max(0, limit - usage.analyses(con, user["username"])) if limit and "claude" in engines else None
         return render(request, "ai.html", user, status, case=case, consent=consent, error=error,
                       available=bool(engines), engines=engines, usable=usable, cloud=cloud, cloud_on=cloud_enabled(con), chats=chats,
                       presets=PRESETS, verdicts=VERDICTS, runs=runs, current=current, rules=rules,
                       counts=counts, findings=findings,
                       analysis=progress_of(con, running) if running else None, running_run=running,
-                      names={c["id"]: c["chat_name"] for c in chats}, only=only, left=left, limit=limit,
+                      names={c["id"]: c["chat_name"] for c in chats}, only=only, pays=pays,
+                      credit_balance=credits.balance(con, case["org_id"]) if pays else None, excluded_chats=len(out), left=left, limit=limit,
                       ahead=ahead_of(con, current) if current and current["status"] == "queued" else 0,
                       latest=progress_of(con, current)["latest"] if current else [])
 
@@ -451,6 +458,9 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             raise HTTPException(403, "Only an admin can have the whole analysis read by the dearer model. "
                                      "You can choose it for the report.")
         model = engines[engine]
+        pays = paid and credits.charged(con, case["org_id"])
+        if pays and engine == "claude_deep":
+            raise HTTPException(403, "The dearer model is offered for the report only.")
 
         def refuse(message):
             return page(request, user, con, case, consent, 400, message)
@@ -460,10 +470,10 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             return refuse("Type a question of up to 1000 characters.")
         if mode not in ("quick", "full"):
             return refuse("Choose Quick or Full.")
-        if not con.execute("SELECT 1 AS x FROM messages WHERE case_id = ? AND (? = 0 OR import_id = ?) "
-                           "LIMIT 1", (case_id, chat, chat)).fetchone():
+        if not con.execute(f"SELECT 1 AS x FROM messages WHERE case_id = ? AND (? = 0 OR import_id = ?) "
+                           f"AND {excluded.KEPT} LIMIT 1", (case_id, chat, chat)).fetchone():
             return refuse("There are no messages to analyse.")
-        allowed = usage.monthly_limit()
+        allowed = 0 if pays else usage.monthly_limit()
 
         def used_up():
             return paid and allowed and usage.analyses(con, user["username"]) >= allowed
@@ -477,6 +487,10 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
         except (ValueError, TypeError):
             return refuse("Ask again: the search words could not be read.")
         limit = max(0, limit)
+        if pays and mode == "quick":   # what ten credits cover
+            limit = min(limit or credits.QUICK_UP_TO, credits.QUICK_UP_TO)
+        if pays and (why := credits.short(con, case["org_id"], credits.QUICK)):
+            return refuse(why)
         if paid and confirm != "yes":   # nothing is read until the examiner has seen the cost
             rows = messages_of(con, case_id, chat)
             total, matched = len(rows), 0
@@ -498,11 +512,18 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             return render(request, "confirm.html", user, case=case, question=text, chat=chat, engine=engine,
                           mode=mode, limit=limit, terms=json.dumps(words, ensure_ascii=False), model=model.name,
                           total=total, matched=matched, selected=len(rows), files=files, cost=cost.shown(usd),
+                          credits_needed=credits.price(mode, len(rows)) if pays else None,
+                          credit_balance=credits.balance(con, case["org_id"]) if pays else None,
                           left=max(0, allowed - usage.analyses(con, user["username"])) if allowed else None, allowed=allowed,
                           busy=bool(con.execute("SELECT id FROM ai_runs WHERE status = 'running' LIMIT 1").fetchone()))
         db.lock(con)   # two quick clicks must not both take the last analysis
         if used_up():
             return refuse(spent)
+        need = 0
+        if pays:
+            need = credits.price(mode, len(messages_of(con, case_id, chat)) if mode == "full" else 0)
+            if why := credits.short(con, case["org_id"], need):
+                return refuse(why)
         run_id = con.execute(
             "INSERT INTO ai_runs (case_id, chat, question, model, prompt_version, status, created_by, "
             "created_at, engine, mode, terms, max_messages) VALUES (?,?,?,?,?,'queued',?,?,?,?,?,?) "
@@ -510,6 +531,9 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             (case_id, chat, text, model.name, PROMPT_VERSION, user["username"], audit.now(), engine, mode,
              json.dumps(words, ensure_ascii=False) if words else "", limit)
         ).fetchall()[0]["id"]
+        if need and not credits.charge(con, case["org_id"], need, f"{mode.capitalize()} analysis · {case['case_ref']}",
+                                       f"run:{run_id}", user["username"]):
+            raise HTTPException(409, "Not enough credits")
         audit.record(con, user["username"], "ai.asked",
                      f"{case['case_ref']} run={run_id} engine={engine} mode={mode} {text}")
         first = promote(con)   # 0 while another analysis is running; its worker takes this one later

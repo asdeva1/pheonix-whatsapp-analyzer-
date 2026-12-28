@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% set step = "exclude" %}{% block body %}
+<div class="bar"><div><h1>Exclude chats</h1><span class="muted">{{ case.case_ref }} · {{ chats|length }} chat{{ "" if chats|length == 1 else "s" }} copied</span></div>
+<a class="button quiet" href="/cases/{{ case.id }}/ai">Back to Ask</a></div>
+{% if chats %}<form method="post" action="/cases/{{ case.id }}/exclude" class="two"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<section class="panel"><h2>Tick the chats to leave out</h2><table><tr><th>Chat</th><th>Messages</th><th>Status</th></tr>
+{% for c in chats %}<tr><td><label class="check"><input type="checkbox" name="chats" value="{{ c.id }}" {% if c.reason is not none %}checked{% endif %}> {{ c.chat_name }}</label></td><td>{{ c.kept }}</td>
+<td><span class="pill{{ ' wait' if c.reason is not none else '' }}">{{ "Excluded" if c.reason is not none else "Included" }}</span></td></tr>{% endfor %}</table></section>
+<section class="panel"><h2>{{ excluded }} chat{{ "" if excluded == 1 else "s" }} excluded</h2>
+<p class="muted">Excluded chats are left out of AI analysis, the report and exports. They stay stored with their hashes and can be included again.</p>
+<label>Reason (required when a chat is ticked)<textarea name="reason" rows="3" maxlength="500">{{ reason }}</textarea></label>
+<p><button>Save exclusions</button></p>
+<p class="muted">Saved to the audit log with your name and the time. The report states how many chats were excluded and why.</p></section></form>
+{% else %}<p class="warnbox">No chats yet. <a href="/cases/{{ case.id }}/link">Link the phone</a> or <a href="/cases/{{ case.id }}/messages">import an export</a>.</p>{% endif %}{% endblock %}

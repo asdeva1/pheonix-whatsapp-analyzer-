@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS exports (
   id {id}, case_id INTEGER NOT NULL REFERENCES cases(id), import_id INTEGER NOT NULL REFERENCES imports(id),
   file_name TEXT NOT NULL, sha256 TEXT NOT NULL, size DOUBLE PRECISION NOT NULL, messages INTEGER NOT NULL,
   files TEXT NOT NULL, scope TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_exclusions (
+  import_id INTEGER PRIMARY KEY REFERENCES imports(id), case_id INTEGER NOT NULL REFERENCES cases(id),
+  reason TEXT NOT NULL, excluded_by TEXT NOT NULL, excluded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id {id}, org_id INTEGER NOT NULL REFERENCES organisations(id), amount INTEGER NOT NULL,
+  included INTEGER NOT NULL, what TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', made_by TEXT NOT NULL DEFAULT '',
+  made_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS topup_requests (
+  id {id}, org_id INTEGER NOT NULL REFERENCES organisations(id), rupees INTEGER NOT NULL,
+  credits INTEGER NOT NULL, asked_by TEXT NOT NULL, asked_at TEXT NOT NULL, done_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS demo_requests (
   id {id}, name TEXT NOT NULL, designation TEXT NOT NULL, agency TEXT NOT NULL, email TEXT NOT NULL,
   phone TEXT NOT NULL, city TEXT NOT NULL, message TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,
@@ -90,6 +100,7 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
 
 # Columns added after the first release, for databases that already exist.
 NEW_COLUMNS = {
+    "organisations": {"plan": "TEXT NOT NULL DEFAULT 'payg'", "granted_month": "TEXT NOT NULL DEFAULT ''"},
     "users": {
         "role": "TEXT NOT NULL DEFAULT 'examiner'", "full_name": "TEXT NOT NULL DEFAULT ''",
         "active": "INTEGER NOT NULL DEFAULT 1", "must_change": "INTEGER NOT NULL DEFAULT 0",

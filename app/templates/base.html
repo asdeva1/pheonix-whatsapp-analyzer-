@@ -7,12 +7,14 @@
 <span class="group">Work</span>
 <a href="/" {% if step == "home" %}class="on"{% endif %}>{{ icon("home") }}Home</a>
 <a href="/cases" {% if step == "cases" %}class="on"{% endif %}>{{ icon("cases") }}Cases</a>
+<a href="/credits" {% if step == "credits" %}class="on"{% endif %}>{{ icon("file") }}Credits</a>
 {% if case is defined and case %}{% set case_url = "/cases/%d"|format(case.id) %}<span class="group">This case</span>
 <a href="{{ case_url }}" {% if step == "case" %}class="on"{% endif %}>{{ icon("case") }}Overview</a>
 <a href="{{ case_url }}/link" {% if step == "link" %}class="on"{% endif %}>{{ icon("link") }}Link phone</a>
 <a href="{{ case_url }}/ai" {% if step == "ask" %}class="on"{% endif %}>{{ icon("ask") }}Ask</a>
 <a href="{{ case_url }}/review" {% if step == "review" %}class="on"{% endif %}>{{ icon("review") }}Review</a>
 <a href="{{ case_url }}/report" {% if step == "report" %}class="on"{% endif %}>{{ icon("report") }}Report</a>
+<a href="{{ case_url }}/exclude" {% if step == "exclude" %}class="on"{% endif %}>{{ icon("cross") }}Exclude chats</a>
 {% elif user.role == "admin" %}<span class="group">Admin</span>
 <a href="/admin" {% if step == "admin" %}class="on"{% endif %}>{{ icon("secrecy") }}Admin panel</a>
 <a href="/users" {% if step == "users" %}class="on"{% endif %}>{{ icon("users") }}Users</a>

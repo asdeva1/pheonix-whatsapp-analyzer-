@@ -30,6 +30,9 @@ def site(database):  # noqa: F811
         made = owner.post("/platform", data={"csrf": csrf(owner), "name": name, "username": admin,
                                              "full_name": "", "password": TEMP}, follow_redirects=False)
         assert made.status_code == 303, made.text
+        with database.connect() as con:          # agencies pay for cases; give this one something to spend
+            org = con.execute("SELECT id FROM organisations WHERE name = ?", (name,)).fetchone()["id"]
+        owner.post(f"/platform/{org}/credits", data={"csrf": csrf(owner), "credits": 1000, "note": "test"})
         c = browser(admin, TEMP)
         c.post("/account/password", data={"csrf": csrf(c), "current": TEMP, "password": NEW, "repeat": NEW})
         return c

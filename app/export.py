@@ -10,7 +10,7 @@ import zipfile
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 
-from . import audit, triggers
+from . import audit, excluded, triggers
 from .chats import media_for, message_hash
 
 PAGE = 100
@@ -83,7 +83,7 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, pages
         audit.record(con, user["username"], "chat.searched" if q else "chat.viewed",
                      f"{case['case_ref']} chat={import_id} {q}".strip())
         return render(request, "chat.html", user, case=case, chat=chat, rows=shown, total=len(rows),
-                      cited=cited, finding=finding, q=q, match=match, matches=len(hits),
+                      cited=cited, finding=finding, q=q, left_out=import_id in excluded.ids(con, case_id), match=match, matches=len(hits),
                       hit_ids={rows[i]["id"] for i in hits}, current=rows[focus]["id"] if match else 0,
                       page_number=page, last=last, bad=bad, media=media_for(con, [m["id"] for m in shown]),
                       rules=triggers.for_case(con, case_id))
@@ -94,6 +94,8 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, pages
         check_csrf(user, csrf)
         case, _ = load_case(con, case_id, user)
         chat = one_chat(con, case_id, import_id)
+        if import_id in excluded.ids(con, case_id):
+            raise HTTPException(409, "This chat is excluded from the case. Include it again to export it.")
         rows = messages_in(con, import_id)
         if scope == "cited":
             cited = cited_ids(con, case_id, finding)
@@ -170,6 +172,8 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, pages
     @routes.get("/cases/{case_id}/exports/{export_id}/download")
     def download(case_id: int, export_id: int, user=User, con=Db):
         case, row = saved(con, case_id, export_id, user)
+        if row["import_id"] in excluded.ids(con, case_id):
+            raise HTTPException(409, "This chat is now excluded from the case. Include it again to download it.")
         path = folder / row["file_name"]
         if not path.is_file():
             raise HTTPException(404, "The package is no longer on the server. Export the chat again.")

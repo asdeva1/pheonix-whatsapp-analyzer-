@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import admin, ai, audit, chats, db, export, linked, report, security, triggers, usage, users, website
+from . import credits, excluded
 from .connector import Connector
 from .cli import create_user
 from .db import Database, SetupError
@@ -93,9 +94,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     def alert_count(con, case_id) -> int:
         rules = triggers.for_case(con, case_id)
         size = con.execute("SELECT COUNT(*) AS n FROM messages WHERE case_id = ?", (case_id,)).fetchone()["n"]
-        key = (size, str(rules))
+        key = (size, str(rules), str(sorted(excluded.ids(con, case_id))))
         if alerts.get(case_id, (None, 0))[0] != key:
-            rows = con.execute("SELECT body, kind FROM messages WHERE case_id = ?", (case_id,)).fetchall()
+            rows = con.execute(f"SELECT body, kind FROM messages WHERE case_id = ? AND {excluded.KEPT}", (case_id,)).fetchall()
             alerts[case_id] = (key, sum(bool(triggers.matches(r["body"], r["kind"], rules)) for r in rows))
         return alerts[case_id][1]
 
@@ -274,7 +275,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         cases = case_list(con, user)
         stats = {"open": len(cases), "running": sum(c["active"] for c in cases),
                  "review": sum(c["review"] for c in cases)}
-        limit = usage.monthly_limit()
+        limit = 0 if credits.charged(con, user["org_id"]) else usage.monthly_limit()
         left = max(0, limit - usage.analyses(con, user["username"])) if limit else None
         todo = [c for c in cases if c["stage"][3] < 100][:6]
         return render(request, "home.html", user, stats=stats, todo=todo, left=left, limit=limit)
@@ -311,6 +312,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         elif scope_from > scope_to:
             error = "The date range ends before it starts."
         if not error:
+            db.lock(con)
+            if why := credits.short(con, user["org_id"], credits.CASE):
+                return render(request, "new_case.html", user, 402, values=values, error=why)
             values |= {"scope_from": scope_from.isoformat(), "scope_to": scope_to.isoformat(),
                        "created_by": user["username"], "created_at": audit.now(), "org_id": user["org_id"]}
             row = con.execute(
@@ -319,6 +323,9 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
             if not row:
                 error = "That case ID already exists."
             else:
+                if not credits.charge(con, user["org_id"], credits.CASE, f"Case opened · {values['case_ref']}",
+                                      f"case:{row['id']}", user["username"]):
+                    raise HTTPException(409, "Not enough credits")
                 audit.record(con, user["username"], "case.created", values["case_ref"])
                 return RedirectResponse(f"/cases/{row['id']}", 303)
         return render(request, "new_case.html", user, 400, values=values, error=error)
@@ -455,6 +462,10 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
     app.include_router(chats.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
                                     load_case=load_case, render=render, max_upload=MAX_UPLOAD))
     app.include_router(website.router(conn=conn, render=render))
+    app.include_router(excluded.router(conn=conn, current_user=current_user, check_csrf=check_csrf,
+                                       load_case=load_case, render=render))
+    app.include_router(credits.router(conn=conn, current_user=current_user, admin_user=admin_user,
+                                      owner_user=owner_user, check_csrf=check_csrf, render=render))
     app.include_router(export.router(database=database, conn=conn, current_user=current_user, check_csrf=check_csrf,
                                      load_case=load_case, render=render, pages=pages))
     app.include_router(linked.router(database=database, conn=conn, current_user=current_user,

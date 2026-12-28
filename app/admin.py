@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import ai, audit, db, security, usage
+from . import ai, audit, credits, db, security, usage
 
 
 def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> APIRouter:
@@ -58,8 +58,15 @@ def router(*, database, conn, admin_user, owner_user, check_csrf, render) -> API
             "(SELECT COUNT(*) FROM ai_runs r JOIN cases c ON c.id = r.case_id WHERE c.org_id = o.id "
             "AND r.engine <> 'local' AND r.created_at >= ?) AS analyses "
             "FROM organisations o ORDER BY o.id", (audit.now()[:7],)).fetchall()]
+        for r in rows:
+            r["pays"] = credits.charged(con, r["id"])
+            if r["pays"]:
+                r["balance"] = credits.balance(con, r["id"])
+                r["plan"] = con.execute("SELECT plan FROM organisations WHERE id = ?", (r["id"],)).fetchone()["plan"]
+        wanted = con.execute("SELECT t.*, o.name FROM topup_requests t JOIN organisations o ON o.id = t.org_id "
+                             "WHERE t.done_by = '' ORDER BY t.id").fetchall()
         demos = con.execute("SELECT * FROM demo_requests ORDER BY id DESC LIMIT 100").fetchall()
-        return render(request, "platform.html", user, status, rows=rows, demos=demos, error=error,
+        return render(request, "platform.html", user, status, rows=rows, demos=demos, error=error, wanted=wanted, plans=credits.PLANS,
                       minimum=security.MIN_PASSWORD)
 
     @routes.get("/platform")

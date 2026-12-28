@@ -191,3 +191,4 @@ body.site{background:#fff}.site main{max-width:none;padding:0}.site footer{paddi
 .featuregrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}.featuregrid article{border:1px solid #e4e7ec;border-radius:14px;padding:20px}.featuregrid svg{color:#0a6b5d}.featuregrid h3{font-size:16px;color:#101828}
 .ticks li{margin:8px 0}#evidence{background:#f4f6f8}
 .demoform{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:760px}.demoform .wide{grid-column:1/-1}.trap{position:absolute;left:-9999px}
+td button { white-space: nowrap; }

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% set step = "credits" %}{% block body %}
+<div class="bar"><div><h1>Credits</h1><span class="muted">{{ user.org_name }}</span></div></div>
+{% if pays %}<div class="stats"><div>Credit balance<b>{{ "{:,}".format(balance) }}</b>About {{ balance // prices.full }} full analyses</div>
+<div>Plan<b>{{ plan[0] }}</b>{% if plan[1] %}₹{{ "{:,}".format(plan[1]) }} a month · credits renew on the 1st (UTC){% else %}Buy credits as needed{% endif %}</div>
+<div>Used this month<b>{{ "{:,}".format(used) }}</b>{% if plan[2] %}{{ "{:,}".format(plan[2]) }} included in the plan{% else %}credits{% endif %}</div></div>{% else %}
+<p class="warnbox">Your agency runs the service and is not charged. Other agencies pay the prices below.</p>{% endif %}
+<div class="two">{% if pays %}<section class="panel"><h2>Add credits</h2>
+{% for w in waiting %}<p class="warnbox">Requested: {{ "{:,}".format(w.credits) }} credits for ₹{{ "{:,}".format(w.rupees) }}. Waiting for Smartclues to add them.</p>{% endfor %}
+{% if not waiting and user.role == "admin" %}<form method="post" action="/credits/request"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% for rupees, amount in packs %}<label class="check"><input type="radio" name="pack" value="{{ loop.index0 }}" {% if loop.index == 2 %}checked{% endif %}> ₹{{ "{:,}".format(rupees) }} — {{ "{:,}".format(amount) }} credits</label>{% endfor %}
+<button>Request top-up</button></form>{% elif not waiting %}<p>Ask your agency's admin to add credits.</p>{% endif %}
+<p class="muted">Pay by bank transfer or UPI; Smartclues adds the credits. Prices before GST.</p></section>{% endif %}
+<section class="panel"><h2>What credits buy</h2><table><tr><th>Action</th><th>Credits</th></tr>
+<tr><td>Open a case</td><td>{{ prices.case }}</td></tr><tr><td>Quick question, up to {{ "{:,}".format(prices.upto) }} related messages</td><td>{{ prices.quick }}</td></tr>
+<tr><td>Full analysis, for each 5,000 messages</td><td>{{ prices.full }}</td></tr><tr><td>Sonnet deep report</td><td>{{ prices.deep }}</td></tr>
+<tr><td>Export, hash certificate, download</td><td>Free</td></tr></table></section></div>
+{% if pays %}<h2>History</h2><div class="scroll"><table><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Credits</th><th>Balance</th></tr>
+{% for r in rows %}<tr><td>{{ r.made_at[:16]|replace("T", " ") }}</td><td>{{ r.made_by or "Phoenix" }}</td><td>{{ r.what }}</td><td>{{ "{:+,}".format(r.amount) }}</td><td>{{ "{:,}".format(r.after) }}</td></tr>
+{% else %}<tr><td colspan="5">Nothing yet.</td></tr>{% endfor %}</table></div>{% endif %}{% endblock %}

@@ -21,7 +21,7 @@
 </div>
 {% if last > 1 %}<div class="actions pager">{% if page_number > 1 %}<a class="button quiet" href="?finding={{ finding }}&amp;page={{ page_number - 1 }}">Earlier messages</a>{% endif %}
 {% if page_number < last %}<a class="button quiet" href="?finding={{ finding }}&amp;page={{ page_number + 1 }}">Later messages</a>{% endif %}</div>{% endif %}
-<form id="export" method="post" action="{{ here }}/export" class="card exportbox"><h2>Export this chat</h2>
+{% if left_out %}<p id="export" class="warnbox">This chat is excluded from analysis, the report and exports. <a href="/cases/{{ case.id }}/exclude">Change</a></p>{% else %}<form id="export" method="post" action="{{ here }}/export" class="card exportbox"><h2>Export this chat</h2>
 <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="finding" value="{{ finding }}">
 <label class="check"><input type="radio" name="scope" value="all" checked>The whole chat ({{ total }} messages)</label>
 {% if cited %}<label class="check"><input type="radio" name="scope" value="cited">Only the highlighted messages</label>{% endif %}
@@ -29,5 +29,5 @@
 <label class="check"><input type="checkbox" name="readable" value="yes" checked>Readable copy (open it and Save as PDF)</label>
 <label class="check"><input type="checkbox" name="sheet" value="yes" checked>Spreadsheet (CSV)</label>
 <p class="muted">The package gets a SHA-256 hash, and so does every file in it. The export is written to the audit log.</p>
-<button data-busy="Preparing…">Export with hash values</button></form>
+<button data-busy="Preparing…">Export with hash values</button></form>{% endif %}
 {% endblock %}

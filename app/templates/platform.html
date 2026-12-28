@@ -1,7 +1,10 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% set step = "platform" %}{% block body %}
 <div class="bar"><div><h1>Agencies</h1><span class="muted">Each agency sees only its own users and cases. You cannot open their cases.</span></div></div>
-<div class="userpage"><div class="scroll"><table><tr><th>Agency</th><th>Users</th><th>Cases</th><th>Claude analyses this month</th><th>Status</th><th>Action</th></tr>
+<div class="userpage"><div class="scroll"><table><tr><th>Agency</th><th>Users</th><th>Cases</th><th>Claude analyses this month</th><th>Plan and credits</th><th>Status</th><th>Action</th></tr>
 {% for r in rows %}<tr><td><b>{{ r.name }}</b></td><td>{{ r.people }}</td><td>{{ r.cases }}</td><td>{{ r.analyses }}</td>
+<td>{% if r.pays %}<b>{{ "{:,}".format(r.balance) }}</b> credits · {{ plans[r.plan][0] }}<details><summary>Change</summary>
+<form method="post" action="/platform/{{ r.id }}/plan" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><select name="plan" aria-label="Plan">{% for key, p in plans.items() %}<option value="{{ key }}" {% if key == r.plan %}selected{% endif %}>{{ p[0] }}</option>{% endfor %}</select><button class="quiet">Set plan</button></form>
+<form method="post" action="/platform/{{ r.id }}/credits" class="search"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="number" name="credits" min="1" max="1000000" required aria-label="Credits to add" placeholder="Credits"><input name="note" maxlength="200" aria-label="Payment reference" placeholder="Payment reference"><button class="quiet">Add</button></form></details>{% else %}<span class="muted">Not charged</span>{% endif %}</td>
 <td><span class="pill{{ '' if r.active else ' idle' }}">{{ "Active" if r.active else "Suspended" }}</span></td>
 <td>{% if r.id == user.org_id %}<span class="muted">Yours</span>{% else %}<form method="post" action="/platform/{{ r.id }}/active"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="active" value="{{ 'no' if r.active else 'yes' }}"><button class="quiet">{{ "Suspend" if r.active else "Activate" }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
 <form method="post" action="/platform" class="card"><h2>Add an agency</h2><input type="hidden" name="csrf" value="{{ user.csrf }}">
@@ -9,7 +12,9 @@
 <label>Its admin's full name <input name="full_name" maxlength="200"></label>
 <label>Admin username <input name="username" required maxlength="64" autocomplete="off"></label>
 <label>Temporary password (at least {{ minimum }} characters) <input type="password" name="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
-<p class="muted">They must change it at first sign-in.</p><button>{{ icon("plus") }}Add agency</button></form></div><h2>Demo requests</h2><div class="scroll"><table><tr><th>When (UTC)</th><th>Who</th><th>Agency</th><th>Contact</th><th>Message</th><th></th></tr>
+<p class="muted">They must change it at first sign-in.</p><button>{{ icon("plus") }}Add agency</button></form></div>{% if wanted %}<h2>Top-up requests</h2><div class="scroll"><table><tr><th>Agency</th><th>Credits</th><th>Amount before GST</th><th>Asked by</th><th></th></tr>
+{% for w in wanted %}<tr><td>{{ w.name }}</td><td>{{ "{:,}".format(w.credits) }}</td><td>₹{{ "{:,}".format(w.rupees) }}</td><td>{{ w.asked_by }}</td>
+<td><form method="post" action="/platform/requests/{{ w.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Payment received, add credits</button></form></td></tr>{% endfor %}</table></div>{% endif %}<h2>Demo requests</h2><div class="scroll"><table><tr><th>When (UTC)</th><th>Who</th><th>Agency</th><th>Contact</th><th>Message</th><th></th></tr>
 {% for d in demos %}<tr><td>{{ d.created_at }}</td><td>{{ d.name }}<br><span class="muted">{{ d.designation }}</span></td><td>{{ d.agency }}<br><span class="muted">{{ d.city }}</span></td><td>{{ d.email }}<br>{{ d.phone }}</td><td>{{ d.message }}</td>
 <td>{% if d.handled_by %}<span class="muted">Contacted by {{ d.handled_by }}</span>{% else %}<form method="post" action="/platform/demo/{{ d.id }}"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="quiet">Mark contacted</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6">No requests yet.</td></tr>{% endfor %}</table></div>{% endblock %}
