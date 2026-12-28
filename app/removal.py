@@ -1,7 +1,8 @@
 """Deleting a case, by the agency's own admin.
 
-It needs a code made by a user on the case, so that two people agree. Where the admin is the only one on the
-case, they make it themselves. A code works once, for 15 minutes, and is cancelled after five wrong tries.
+An admin deletes a case they opened themselves after confirming it. A case opened by someone else needs a
+downloaded export and a code made by a user on the case, so that two people agree. Where the admin is the only
+one left on it, they make the code themselves. A code works once, for 15 minutes, and is cancelled after five wrong tries.
 
 Everything collected for the case is removed. A blank row stays in `cases`, so that its number inside the
 database is never handed to another case, and the analysis rows stay without their text, so that deleting
@@ -35,6 +36,10 @@ def case_users(con, case) -> set:
         "SELECT id FROM users WHERE active = 1 AND org_id = ? AND (username = ? OR id IN "
         "(SELECT user_id FROM case_members WHERE case_id = ?))",
         (case["org_id"], case["created_by"], case["id"])).fetchall()}
+
+
+def own(case, user) -> bool:
+    return user["role"] == "admin" and case["created_by"] == user["username"]
 
 
 def may_give_code(con, case, user_id, role) -> bool:
@@ -80,7 +85,8 @@ def router(*, database, conn, current_user, admin_user, check_csrf, load_case, r
 
         return render(request, "delete_case.html", user, status, error=error, case=case, reason=reason,
                       messages=number("messages"), files=number("media"), analyses=number("ai_runs"),
-                      left_out=number("chat_exclusions"), needs_export=needs_export(con, case["id"]),
+                      left_out=number("chat_exclusions"), needs_export=not own(case, user) and needs_export(con, case["id"]),
+                      own_case=own(case, user),
                       own_code=may_give_code(con, case, user["user_id"], user["role"]))
 
     def approver(con, case, admin, code):
@@ -135,14 +141,14 @@ def router(*, database, conn, current_user, admin_user, check_csrf, load_case, r
             con.execute("PRAGMA secure_delete = ON")   # overwrite the freed space, not only unlink it
         db.lock(con)
         reason = " ".join(reason.split())[:200]
-        if needs_export(con, case_id):
+        if not own(case, user) and needs_export(con, case_id):
             return page(request, user, con, case, 409, "Export the whole case and download it first.", reason)
         if why := busy(con, case_id):
             return page(request, user, con, case, 409, why, reason)
         if not reason or case_ref.strip() != case["case_ref"] or understood != "yes":
             return page(request, user, con, case, 400,
                         "Give a reason, type the case number exactly and tick the box.", reason)
-        approved_by = approver(con, case, user, "".join(code.split()))
+        approved_by = user["username"] if own(case, user) else approver(con, case, user, "".join(code.split()))
         if not approved_by:
             return page(request, user, con, case, 400,
                         "The deletion code is wrong, used up or older than 15 minutes. Ask for a new one.", reason)

@@ -3,11 +3,12 @@
 <a class="button quiet" href="/cases/{{ case.id }}">Back to case</a></div>
 <section class="panel"><h2>What will be deleted</h2><dl><dt>Chats and messages</dt><dd>{{ "{:,}".format(messages) }} message{{ "" if messages == 1 else "s" }}{% if left_out %}, including excluded chats{% endif %}</dd><dt>Media and consent form</dt><dd>{{ files }} media record{{ "" if files == 1 else "s" }}, the consent form and stored exports</dd><dt>Analyses</dt><dd>{{ analyses }}, with their questions, findings and reports</dd><dt>What stays</dt><dd>The audit log entry and credit history. Credits already used are not returned.</dd></dl>
 {% if left_out %}<p class="warnbox">Excluded chats are not in the case export, so they cannot be recovered from it.</p>{% endif %}
+{% if own_case %}<p class="warnbox">You opened this case, so it can be deleted without an export. Unless you have downloaded one, no copy is kept here. <a href="/cases/{{ case.id }}/package">Export it</a></p>{% endif %}
 <p class="muted">Server backups made earlier still hold this case.</p></section>
 {% if needs_export %}<section class="panel"><h2>Export first</h2><p class="warnbox">Export the whole case and download it before deleting.</p><a class="button" href="/cases/{{ case.id }}/package">Export case</a></section>
 {% else %}<section class="panel"><h2>Confirm</h2><form method="post" action="/cases/{{ case.id }}/delete" class="card"><input type="hidden" name="csrf" value="{{ user.csrf }}">
-<label>Deletion code {{ "" if own_code else "from the case user" }}<input name="code" required inputmode="numeric" autocomplete="off" maxlength="7" placeholder="6 digits"></label>
-<p class="muted">{% if own_code %}No other user is on this case. Choose Generate deletion code on the case page.{% else %}Ask the case user to open this case and choose Generate deletion code.{% endif %} The code is valid for 15 minutes.</p>
+{% if not own_case %}<label>Deletion code {{ "" if own_code else "from the case user" }}<input name="code" required inputmode="numeric" autocomplete="off" maxlength="7" placeholder="6 digits"></label>
+<p class="muted">{% if own_code %}No other user is on this case. Choose Generate deletion code on the case page.{% else %}Ask the case user to open this case and choose Generate deletion code.{% endif %} The code is valid for 15 minutes.</p>{% endif %}
 <label>Reason for deleting<input name="reason" required maxlength="200" value="{{ reason }}" placeholder="For example: opened by mistake"></label>
 <label>Type the case number <b>{{ case.case_ref }}</b><input name="case_ref" required autocomplete="off"></label>
 <label class="agree"><input type="checkbox" name="understood" value="yes" required> I understand this cannot be undone</label>

@@ -13,12 +13,16 @@ FILLED = ("messages", "imports", "media", "consents", "case_members", "case_expo
           "copy_jobs", "case_triggers", "cloud_consents", "chat_exclusions", "ai_findings", "ai_reports", "delete_codes")
 
 
-def setup(database, **kw):  # noqa: F811
+def setup(database, own=False, **kw):  # noqa: F811
     connector = MediaConnector()
     c = make_app(database, connector=connector, **kw)
     with database.connect() as con:
         con.execute("UPDATE users SET role = 'admin'")
-    return c, acquire(c, exclude=""), connector
+    url = acquire(c, exclude="")
+    if not own:   # opened by a colleague who has since left, so the admin is the only one to ask
+        with database.connect() as con:
+            con.execute("UPDATE cases SET created_by = 'colleague'")
+    return c, url, connector
 
 
 def make_code(c, url):
@@ -47,7 +51,7 @@ def test_the_case_page_offers_deleting_to_an_admin(database):  # noqa: F811
 
 
 def test_an_examiner_can_neither_see_nor_delete(database):  # noqa: F811
-    c, url, _ = setup(database)
+    c, url, _ = setup(database, own=True)
     download(c, url, export(c, url))
     with database.connect() as con:
         con.execute("UPDATE users SET role = 'examiner'")
@@ -211,3 +215,17 @@ def test_a_code_from_a_user_since_taken_off_the_case_is_refused(database):  # no
     with database.connect() as con:
         con.execute("DELETE FROM case_members")
     assert delete(c, url, code=code).status_code == 400 and exists(c, url)
+
+
+def test_an_admin_deletes_their_own_case_without_an_export_or_code(database):  # noqa: F811
+    c, url, _ = setup(database, own=True)
+    page = c.get(url + "/delete").text
+    assert 'name="code"' not in page and "Export first" not in page and "no copy" in page
+    assert "Generate deletion code" not in c.get(url).text
+    assert delete(c, url, code="").status_code == 303 and not exists(c, url)
+    assert count(c, "messages") == 0
+
+
+def test_an_admins_own_case_still_needs_the_confirmation(database):  # noqa: F811
+    c, url, _ = setup(database, own=True)
+    assert delete(c, url, code="", understood="").status_code == 400 and exists(c, url)

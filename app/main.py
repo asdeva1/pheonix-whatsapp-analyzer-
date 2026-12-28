@@ -430,7 +430,7 @@ def create_app(database: Database | None = None, connector=None, llm=None, launc
         return render(request, "case.html", user, status, case=case, consent=consent, error=error, tiles=tiles,
                       cloud=ai.cloud_record(con, case["id"]), can_cloud=bool(claude) and ai.cloud_enabled(con),
                       bases=LEGAL_BASES, confirmations=CONFIRMATIONS, members=members, others=others,
-                      can_code=removal.may_give_code(con, case, user["user_id"], user["role"]))
+                      can_code=not removal.own(case, user) and removal.may_give_code(con, case, user["user_id"], user["role"]))
 
     @app.get("/cases/{case_id}")
     def show_case(request: Request, case_id: int, user=Depends(current_user), con=Depends(conn, scope="function")):
