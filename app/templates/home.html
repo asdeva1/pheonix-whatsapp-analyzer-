@@ -5,7 +5,7 @@
 {{ tile("/cases?show=analysed", "t-blue", "ask", stats.analysed, "question asked", "Cases analysed") }}
 {{ tile("/analyses", "t-violet", "lines", stats.analyses, "%d left of %d"|format(stats.left, stats.limit) if stats.limit else "started by you", "Analyses this month") }}
 {% if pays %}{{ tile("/credits", "t-amber", "money", "{:,}".format(stats.used), "this month", "Credits used") }}
-{{ tile("/credits", "t-slate", "money", "{:,}".format(stats.balance), "1 credit = ₹1", "Credit balance") }}
+{{ tile("/credits", "t-slate", "money", "{:,}".format(stats.balance), "1,000 credits = ₹200", "Credit balance") }}
 {% else %}{{ tile("/cases?show=you", "t-amber", "review", stats.review, "waiting for you", "Findings to review") }}{% endif %}</div>
 <div class="split"><section class="panel"><h2>Recent cases</h2>
 {% if recent %}<div class="scroll"><table class="rows"><tr><th>Case</th><th>Opened</th><th>Stage</th><th>Messages</th><th></th></tr>

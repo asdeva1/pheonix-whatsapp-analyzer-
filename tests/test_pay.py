@@ -57,7 +57,7 @@ def shop(database):  # noqa: F811
 
 
 def buy(c, **data):
-    return c.post("/credits/pay", data={"csrf": csrf(c), "amount": "1000", "accept": "yes"} | data)
+    return c.post("/credits/pay", data={"csrf": csrf(c), "amount": "200", "accept": "yes"} | data)
 
 
 def hook(c, sid, key=KEY):
@@ -67,11 +67,11 @@ def hook(c, sid, key=KEY):
     return c.post("/pay/webhook", content=body, headers={"X-Zoho-Webhook-Signature": f"t=123,v={mark}"})
 
 
-def test_1000_credits_cost_1180_and_arrive_only_after_payment(shop):
+def test_1000_credits_cost_236_and_arrive_only_after_payment(shop):
     owner, north, gateway, _ = shop
     page = buy(north)
     assert page.status_code == 200 and "https://pay.example/SES1" in page.text
-    assert gateway.sessions[0][0] == "1180.00" and balance(north) == 0
+    assert gateway.sessions[0][0] == "236.00" and balance(north) == 0
     waiting = north.get("/credits/orders/1").text
     assert "waiting to receive it" in waiting and balance(north) == 0
     gateway.pay("SES1")
@@ -127,14 +127,14 @@ def test_nobody_else_sees_the_order_and_returning_works_signed_out(shop):
     assert back.status_code == 200 and "/credits/orders/1" in back.text
 
 
-def test_packs_keep_their_bonus_and_bad_amounts_are_refused(shop):
+def test_packs_cost_the_same_per_credit_and_bad_amounts_are_refused(shop):
     owner, north, gateway, _ = shop
     buy(north, amount="", pack="1")
-    assert gateway.sessions[0][0] == "2360.00"
+    assert gateway.sessions[0][0] == "590.00"
     gateway.pay("SES1")
     north.get("/credits/orders/1")
-    assert balance(north) == 2200
-    assert buy(north, amount="499").status_code == 400 and len(gateway.sessions) == 1
+    assert balance(north) == 2500
+    assert buy(north, amount="199").status_code == 400 and len(gateway.sessions) == 1
 
 
 def test_nothing_is_started_without_accepting_the_terms(shop):

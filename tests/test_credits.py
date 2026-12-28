@@ -46,8 +46,9 @@ def site(database, cloud):  # noqa: F811
 
 
 def give(owner, amount, user=2):
+    """Adds this many credits, as a bank transfer of the rupees they cost."""
     return owner.post(f"/platform/users/{user}/transfer", follow_redirects=False,
-                      data={"csrf": csrf(owner), "rupees": amount, "reference": f"UPI {next(_refs)}"})
+                      data={"csrf": csrf(owner), "rupees": int(amount) // credits.RATE, "reference": f"UPI {next(_refs)}"})
 
 
 def balance(c, user=2):
@@ -127,12 +128,12 @@ def test_only_the_owner_adds_credits_and_an_admin_can_ask(site):
     owner, north = site
     assert give(north, 500).status_code == 403
     north.post("/credits/request", data={"csrf": csrf(north), "pack": "1"})
-    assert "2,200" in owner.get("/platform/credits").text
+    assert "2,500" in owner.get("/platform/credits").text
     owner.post("/platform/requests/1", data={"csrf": csrf(owner)})
-    assert balance(north) == 2200
+    assert balance(north) == 2500
     assert owner.post("/platform/requests/1", data={"csrf": csrf(owner)}).status_code == 404
     page = north.get("/credits").text
-    assert "2,200" in page and "Top-up" in page
+    assert "2,500" in page and "Top-up" in page
 
 
 def test_a_quick_question_reads_at_most_a_thousand_messages_for_ten_credits(site):

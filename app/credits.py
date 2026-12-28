@@ -18,18 +18,19 @@ GENESIS = "0" * 64
 GST = 18   # percent, added to the price when money is paid
 
 PLANS = {"payg": ("Pay as you go", 0, 0), "examiner": ("Examiner", 499, 300), "team": ("Team", 3999, 3000)}
-PACKS = [(500, 500), (2000, 2200), (5000, 5750), (20000, 24000)]   # rupees, credits
+RATE = 5   # credits for each rupee: 1,000 credits cost ₹200 before GST
+PACKS = [(rupees, rupees * RATE) for rupees in (200, 500, 2000, 5000)]   # rupees, credits
 QUICK = 10
 FULL = 40          # for each 5,000 messages
-DEEP_REPORT = 60
+DEEP_REPORT = 150
+FILES_PER_CREDIT = 10   # photos and PDFs an analysis reads: 10 credits for every 100
 QUICK_UP_TO = 1000
-MIN_TOPUP, MAX_TOPUP = 500, 1_000_000
+MIN_TOPUP, MAX_TOPUP = 200, 1_000_000
 
 
-def price(mode: str, messages: int) -> int:
-    if mode == "quick":
-        return QUICK
-    return FULL * max(1, math.ceil(messages / 5000))
+def price(mode: str, messages: int, files: int = 0) -> int:
+    base = QUICK if mode == "quick" else FULL * max(1, math.ceil(messages / 5000))
+    return base + math.ceil(files / FILES_PER_CREDIT)
 
 
 def charged(con, org_id: int) -> bool:
@@ -37,8 +38,7 @@ def charged(con, org_id: int) -> bool:
 
 
 def pack_credits(rupees: int) -> int:
-    """A pack brings its bonus; any other amount buys one credit for each rupee."""
-    return dict(PACKS).get(rupees, rupees)
+    return rupees * RATE
 
 
 def _digest(prev, user_id, org_id, amount, included, what, ref, by, at) -> str:
@@ -245,7 +245,7 @@ def router(*, conn, current_user, owner_user, check_csrf, render, gateway=None) 
     def credits_page(request, user, con, status=200, error=None):
         me = user["user_id"]
         pays = charged(con, user["org_id"])
-        data = {"pays": pays, "online": bool(gateway), "test_mode": bool(gateway) and getattr(gateway, "test_mode", False), "packs": PACKS, "gst": GST, "minimum": MIN_TOPUP,
+        data = {"pays": pays, "online": bool(gateway), "test_mode": bool(gateway) and getattr(gateway, "test_mode", False), "packs": PACKS, "rate": RATE, "gst": GST, "minimum": MIN_TOPUP,
                 "prices": {"quick": QUICK, "full": FULL, "deep": DEEP_REPORT, "upto": QUICK_UP_TO}}
         if pays:
             have = balance(con, me)
@@ -261,7 +261,7 @@ def router(*, conn, current_user, owner_user, check_csrf, render, gateway=None) 
         if own:
             if not (own.isascii() and own.isdigit() and len(own) <= 7 and MIN_TOPUP <= int(own) <= MAX_TOPUP):
                 return f"Enter a whole amount from ₹{MIN_TOPUP:,} to ₹{MAX_TOPUP:,}."
-            return int(own), int(own)
+            return int(own), pack_credits(int(own))
         if pack in [str(i) for i in range(len(PACKS))]:
             return PACKS[int(pack)]
         raise HTTPException(404, "No such pack")

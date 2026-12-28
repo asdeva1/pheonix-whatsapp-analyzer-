@@ -1,13 +1,13 @@
 {% extends "base.html" %}{% set step = "credits" %}{% block body %}
 <div class="bar"><div><h1>My credits</h1><span class="muted">Bought by you, usable only by you</span></div></div>
-{% if pays %}<div class="stats"><div>Balance<b>{{ "{:,}".format(balance) }}</b>1 credit = ₹1 · {{ plan[0] }}{% if plan[1] %} · ₹{{ "{:,}".format(plan[1]) }} a month{% endif %}</div>
+{% if pays %}<div class="stats"><div>Balance<b>{{ "{:,}".format(balance) }}</b>1,000 credits = ₹200 · {{ plan[0] }}{% if plan[1] %} · ₹{{ "{:,}".format(plan[1]) }} a month{% endif %}</div>
 <div>Used this month<b>{{ "{:,}".format(used) }}</b>{% if plan[2] %}{{ "{:,}".format(plan[2]) }} included in the plan{% else %}credits{% endif %}</div>
 <div>Locked to<b class="who">{{ user.full_name or user.username }}</b>No one else can spend them</div></div>{% else %}
 <p class="warnbox">Your agency runs the service and is not charged. Other agencies pay the prices below.</p>{% endif %}
 <div class="two">{% if pays %}<section class="panel"><h2>{{ "Buy credits" if online else "Add credits" }}</h2>
 {% if test_mode %}<p class="warnbox">Test mode: no real money is taken.</p>{% endif %}
 {% for w in waiting %}<p class="warnbox">Requested: {{ "{:,}".format(w.credits) }} credits for ₹{{ "{:,}".format(w.rupees) }}. Waiting for Smartclues to add them.</p>{% endfor %}
-{% if online or not waiting %}<form method="post" action="/credits/{{ 'pay' if online else 'request' }}" data-buy data-gst="{{ gst }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+{% if online or not waiting %}<form method="post" action="/credits/{{ 'pay' if online else 'request' }}" data-buy data-gst="{{ gst }}" data-rate="{{ rate }}"><input type="hidden" name="csrf" value="{{ user.csrf }}">
 <div class="packs">{% for price, amount in packs %}<label class="pack"><input type="radio" name="pack" value="{{ loop.index0 }}" data-rupees="{{ price }}" data-credits="{{ amount }}" {% if loop.first %}checked{% endif %}><span><b>{{ "{:,}".format(amount) }}</b>credits<small>₹{{ "{:,}".format(price) }} + GST</small></span></label>{% endfor %}</div>
 <label>Or another amount (₹) <input type="number" name="amount" min="{{ minimum }}" max="1000000" step="1" placeholder="Minimum {{ minimum }}"></label>
 {% if online %}<table class="order" hidden><tr><td>Credits</td><td data-o="credits"></td></tr><tr><td>GST {{ gst }}%</td><td data-o="tax"></td></tr><tr><th>Total</th><th data-o="total"></th></tr></table>
@@ -18,6 +18,7 @@
 <section class="panel"><h2>What credits buy</h2><table><tr><th>Action</th><th>Credits</th></tr>
 <tr><td>Open a case</td><td>Free</td></tr><tr><td>Quick question, up to {{ "{:,}".format(prices.upto) }} related messages</td><td>{{ prices.quick }}</td></tr>
 <tr><td>Full analysis, for each 5,000 messages</td><td>{{ prices.full }}</td></tr><tr><td>Deep report</td><td>{{ prices.deep }}</td></tr>
+<tr><td>Photos and PDFs read in an analysis, for every 100</td><td>10</td></tr>
 <tr><td>Export, hash certificate, download</td><td>Free</td></tr></table></section></div>
 {% if pays %}<section class="panel"><h2>History</h2><div class="scroll"><table class="rows"><tr><th>When (UTC)</th><th>What</th><th>Credits</th><th>Paid before GST</th><th>Balance</th><th>Receipt</th></tr>
 {% for r in rows %}<tr><td>{{ r.made_at[:16]|replace("T", " ") }}</td><td>{{ r.what }}</td><td>{{ "{:+,}".format(r.amount) }}</td><td>{{ "₹{:,}".format(r.paid) if r.paid else "—" }}</td><td>{{ "{:,}".format(r.after) }}</td><td>{% if r.ref.startswith("order:") %}<a href="/credits/orders/{{ r.ref[6:] }}/receipt">View</a>{% else %}—{% endif %}</td></tr>

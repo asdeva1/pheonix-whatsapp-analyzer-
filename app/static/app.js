@@ -221,7 +221,7 @@ if (order) {
     const rupees = own || Number(pack.dataset.rupees)
     const gst = Number(buy.dataset.gst)
     const set = (name, value) => { buy.querySelector(`[data-o="${name}"]`).textContent = value }
-    set('credits', (own || Number(pack.dataset.credits)).toLocaleString('en-IN'))
+    set('credits', (own * Number(buy.dataset.rate) || Number(pack.dataset.credits)).toLocaleString('en-IN'))
     set('tax', money(rupees * gst))
     set('total', money(rupees * (100 + gst)))
     set('button', `Pay ${money(rupees * (100 + gst))}`)

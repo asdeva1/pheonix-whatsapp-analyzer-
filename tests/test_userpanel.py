@@ -112,12 +112,12 @@ def test_any_user_can_ask_for_credits_including_their_own_amount(site):
     si.post("/account/password", data={"csrf": csrf(si), "current": "temporary-synthetic-pass",
                                        "password": NEW, "repeat": NEW})
     assert "Request top-up" in si.get("/credits").text
-    r = si.post("/credits/request", data={"csrf": csrf(si), "amount": "499"}, follow_redirects=False)
+    r = si.post("/credits/request", data={"csrf": csrf(si), "amount": "199"}, follow_redirects=False)
     assert r.status_code == 400 and count(si, "topup_requests") == 0
     si.post("/credits/request", data={"csrf": csrf(si), "amount": "750", "pack": "1"})
     with si.database.connect() as con:
         row = con.execute("SELECT rupees, credits FROM topup_requests").fetchone()
-    assert (row["rupees"], row["credits"]) == (750, 750)
+    assert (row["rupees"], row["credits"]) == (750, 3750)
 
 
 def test_history_shows_what_was_paid(site):
@@ -125,13 +125,13 @@ def test_history_shows_what_was_paid(site):
     north.post("/credits/request", data={"csrf": csrf(north), "pack": "1"})
     owner.post("/platform/requests/1", data={"csrf": csrf(owner)})
     page = north.get("/credits").text
-    assert "Paid" in page and "₹2,000" in page and "+2,200" in page and "Locked to" in page
+    assert "Paid" in page and "₹500" in page and "+2,500" in page and "Locked to" in page
 
 
 def test_monthly_use_is_drawn_without_inline_styles(site):
     owner, north = site
     give(owner, 1000)
-    ready(north)
+    analyse(north, ready(north), mode="full")
     home = north.get("/").text
     assert "Credits used by month" in home and "<rect" in home and " style=" not in home
 

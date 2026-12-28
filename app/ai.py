@@ -117,9 +117,10 @@ def search_terms(llm, question: str) -> list[str]:
     return own + [str(t)[:60] for t in found[:60]]
 
 
-def files_for(con, ids) -> tuple[list, int]:
-    """Photos and PDFs sent with these messages, within size limits, and the number of files left out."""
-    files, total, skipped = [], 0, 0
+def pick_files(con, ids) -> tuple[list, int]:
+    """(message id, type) of the photos and PDFs sent with these messages, within size limits, and the number
+    of files left out."""
+    picked, total, skipped = [], 0, 0
     wanted = sorted(set(ids))
     for start in range(0, len(wanted), 500):
         batch = wanted[start:start + 500]
@@ -128,14 +129,32 @@ def files_for(con, ids) -> tuple[list, int]:
                 f"({','.join('?' * len(batch))}) ORDER BY message_id", batch).fetchall():
             mime = row["mime"].split(";")[0]
             limit = 3_500_000 if mime in IMAGES else 8_000_000 if mime == "application/pdf" else 0
-            if (not row["sha256"] or row["deleted_at"] or row["size"] > limit or len(files) >= MAX_FILES_PER_PART
+            if (not row["sha256"] or row["deleted_at"] or row["size"] > limit or len(picked) >= MAX_FILES_PER_PART
                     or total + row["size"] > MAX_PART_FILE_BYTES):
                 skipped += 1
                 continue
-            data = con.execute("SELECT data FROM media WHERE message_id = ?", (row["message_id"],)).fetchone()
-            files.append((row["message_id"], mime, bytes(data["data"])))
+            picked.append((row["message_id"], mime))
             total += row["size"]
-    return files, skipped
+    return picked, skipped
+
+
+def files_for(con, ids) -> tuple[list, int]:
+    """The same files with their content, to send."""
+    picked, skipped = pick_files(con, ids)
+    return [(message_id, mime, bytes(con.execute("SELECT data FROM media WHERE message_id = ?",
+                                                 (message_id,)).fetchone()["data"]))
+            for message_id, mime in picked], skipped
+
+
+def files_read(con, model, parts) -> int:
+    """How many files a run over these parts sends, counted the way the run picks them."""
+    if not getattr(model, "vision", False):
+        return 0
+    count, seen = 0, set()
+    for _, ids in parts:
+        count += len(pick_files(con, set(ids) - seen)[0])
+        seen.update(ids)
+    return count
 
 
 def valid_findings(reply, allowed: set[int]) -> tuple[list, int]:
@@ -503,17 +522,13 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
                 matched = len(related(rows, words))
                 rows = related(rows, words, limit)
             parts = chunks(rows, getattr(model, "chunk_bytes", None))
-            files = 0
-            if getattr(model, "vision", False):
-                chosen_ids = {row["id"] for row in rows}
-                files = sum(m["message_id"] in chosen_ids for m in con.execute(
-                    "SELECT message_id FROM media WHERE case_id = ? AND sha256 <> ''", (case_id,)).fetchall())
+            files = files_read(con, model, parts)
             usd = cost.estimate(model.name, sum(len(p.encode()) for p, _ in parts), len(parts), files)
             audit.record(con, user["username"], "ai.estimated", f"{case['case_ref']} {engine} {mode}")
             return render(request, "confirm.html", user, case=case, question=text, chat=chat, engine=engine,
                           mode=mode, limit=limit, terms=json.dumps(words, ensure_ascii=False), model=model.name,
                           total=total, matched=matched, selected=len(rows), files=files, cost=cost.shown(usd),
-                          pays=pays, needed=credits.price(mode, len(rows)),
+                          pays=pays, needed=credits.price(mode, len(rows), files), rate=credits.RATE,
                           prices={"quick": credits.price("quick", 0), "full": credits.price("full", total)},
                           upto=credits.QUICK_UP_TO,
                           credit_balance=credits.balance(con, user["user_id"]) if pays else None,
@@ -524,7 +539,19 @@ def router(*, database, conn, current_user, check_csrf, load_case, render, llm, 
             return refuse(spent)
         need = 0
         if pays:
-            need = credits.price(mode, len(messages_of(con, case_id, chat)) if mode == "full" else 0)
+            rows = messages_of(con, case_id, chat)
+            if mode == "quick" and getattr(model, "vision", False) and con.execute(
+                    "SELECT 1 AS x FROM media WHERE case_id = ? AND sha256 <> '' AND deleted_at = '' LIMIT 1",
+                    (case_id,)).fetchone():   # which files are read depends on which messages are
+                if not words:
+                    try:
+                        words = [str(w)[:60] for w in search_terms(model, text)][:80]
+                    except LLMError as problem:
+                        return refuse(names.clean(str(problem)))
+                rows = related(rows, words, limit)
+            elif mode == "quick":
+                rows = []
+            need = credits.price(mode, len(rows), files_read(con, model, chunks(rows, getattr(model, "chunk_bytes", None))))
             if why := credits.short(con, case["org_id"], user["user_id"], need):
                 return refuse(why)
         run_id = con.execute(

@@ -7,7 +7,7 @@
 {% for key, title, note in [("quick", "Quick question", "Up to %s related messages"|format("{:,}".format(upto))), ("full", "Full analysis", "All %s messages"|format("{:,}".format(total)))] %}
 {% if key == mode %}<div class="opt on"><span><b>{{ title }}</b><small>{{ note }}</small></span><b class="amount">{{ prices[key] }}</b></div>
 {% else %}<form method="post" action="/cases/{{ case.id }}/ai">{{ fields(key, false) }}<button class="opt"><span><b>{{ title }}</b><small>{{ note }}</small></span><b class="amount">{{ prices[key] }}</b></button></form>{% endif %}{% endfor %}</section>
-<section class="meterbox tilt"><span>Estimated credits</span><div class="big">{{ needed }}</div><span>₹{{ needed }} · {{ "{:,}".format(selected) }} of {{ "{:,}".format(total) }} messages to read{% if files %} · {{ files }} photos or PDFs{% endif %}</span>
+<section class="meterbox tilt"><span>Estimated credits</span><div class="big">{{ needed }}</div><span>₹{{ "{:,.2f}".format(needed / rate) }} · {{ "{:,}".format(selected) }} of {{ "{:,}".format(total) }} messages to read{% if files %} · {{ files }} photos or PDFs (1 credit for every 10){% endif %}</span>
 {% if pays %}<div class="flow"><span>Balance now<b>{{ "{:,}".format(credit_balance) }}</b></span><span aria-hidden="true">→</span><span>After this run<b>{{ "—" if short else "{:,}".format(credit_balance - needed) }}</b></span></div>
 {% else %}<p>Your agency runs the service and is not charged. This is what a department would pay. AI cost to you: about {{ cost }}.</p>{% endif %}</section></div>
 {% if mode == "quick" and matched > selected %}<p class="warnbox">{{ matched }} messages matched. The limit of {{ limit }} keeps the closest matches and leaves the rest unread.</p>{% endif %}
